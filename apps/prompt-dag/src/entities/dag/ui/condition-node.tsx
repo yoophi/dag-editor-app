@@ -2,7 +2,7 @@ import { Handle, Position, useUpdateNodeInternals, type NodeProps } from "@xyflo
 import { useEffect } from "react";
 import { Check, Play } from "lucide-react";
 import { branchLabels, type DagNode } from "../model/document";
-import { useNear } from "./hovered";
+import { useNeighbourColor } from "./hovered";
 import "./condition-node.css";
 
 /**
@@ -10,15 +10,15 @@ import "./condition-node.css";
  * bottom; in a vertical stack (`thenDown`) the two swap, so the main flow keeps running down the column.
  */
 export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
-  const near = useNear(id);
+  const hoverColor = useNeighbourColor(id);
   const [right, bottom] = data.thenDown ? (["else", "then"] as const) : (["then", "else"] as const);
   // React Flow only notices a handle that moved when told to look again
   const refresh = useUpdateNodeInternals();
   useEffect(() => refresh(id), [id, data.thenDown, refresh]);
   return (
-    <div className="condition-node" data-near={near} data-done={data.status === "done"} data-status={data.status} data-selected={selected}>
+    <div className="condition-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" style={{ fill: data.color }} />
+        <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" style={{ fill: hoverColor ?? data.color }} />
       </svg>
       <span className="node-id">{id}</span>
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}

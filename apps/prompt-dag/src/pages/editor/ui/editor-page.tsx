@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -53,10 +53,7 @@ export function EditorPage() {
   const [subdagsExpanded, setSubdagsExpanded] = useState(false);
   // the node under the pointer, with the nodes one line away: they and the lines between are drawn bolder
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const hovered = useMemo(() => hoveredId === null ? null : {
-    id: hoveredId,
-    near: new Set(editor.edges.flatMap((edge) => edge.source === hoveredId ? [edge.target] : edge.target === hoveredId ? [edge.source] : [])),
-  }, [hoveredId, editor.edges]);
+  const hovered = useMemo(() => hoveredId === null ? null : hoverRelations(hoveredId, editor.edges), [hoveredId, editor.edges]);
   // how finished steps are drawn: a view setting like the one above, never saved
   const [doneView, setDoneView] = useState<"show" | "dim" | "hide">("show");
   // the right-click menu of a line (its shape, cutting it) or of a node (its type)

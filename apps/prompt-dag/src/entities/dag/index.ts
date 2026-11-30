@@ -3,7 +3,7 @@ export { alignNodes, boxOf, distributeNodes, snapToGuides, stepRoute, type Align
 export { BendEdge } from "./ui/bend-edge";
 export { BlockNode } from "./ui/block-node";
 export { ConditionNode } from "./ui/condition-node";
-export { HoveredNode } from "./ui/hovered";
+export { HoveredNode, hoverRelations } from "./ui/hovered";
 export { TaskNode } from "./ui/task-node";
 export { ContextNode } from "./ui/context-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
