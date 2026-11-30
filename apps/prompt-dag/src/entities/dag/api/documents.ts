@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Dag } from "../model/document";
 
 export function openDocument() {
@@ -22,7 +22,7 @@ export function syncDocument(document: Dag, prompts: Record<string, string>) {
 
 /** Calls back whenever a coding agent replaces the DAG over MCP. Resolves to the function that stops listening. */
 export function onAgentDocument(apply: (document: Dag) => void) {
-  return listen<Dag>("dag", (event) => apply(event.payload));
+  return getCurrentWebviewWindow().listen<Dag>("dag", (event) => apply(event.payload));
 }
 
 /** The templates a new document can start from: the ones shipped with the app, then the user's own folder. */

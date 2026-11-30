@@ -1,5 +1,8 @@
 use crate::domain::Dag;
-use std::sync::Mutex;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 pub trait DocumentStore {
     fn read(&self) -> Result<Dag, String>;
@@ -68,5 +71,74 @@ impl LiveDag {
     pub fn read<T>(&self, view: impl FnOnce(&Dag, &Prompts) -> T) -> T {
         let state = self.state.lock().unwrap();
         view(&state.0, &state.1)
+    }
+}
+
+/// Window labels stay unique for the lifetime of the app, including after a window closes.
+#[derive(Default)]
+pub struct DocumentWindows {
+    entries: Mutex<WindowEntries>,
+}
+
+#[derive(Default)]
+struct WindowEntries {
+    last: u64,
+    documents: BTreeMap<String, Arc<LiveDag>>,
+}
+
+impl DocumentWindows {
+    pub fn register(&self, notifier: impl FnOnce(&str) -> Box<dyn DagNotifier>) -> String {
+        let mut entries = self.entries.lock().unwrap();
+        entries.last += 1;
+        let id = format!("w-{}", entries.last);
+        let document = Arc::new(LiveDag::new(notifier(&id)));
+        entries.documents.insert(id.clone(), document);
+        id
+    }
+
+    pub fn get(&self, id: &str) -> Result<Arc<LiveDag>, String> {
+        self.entries
+            .lock()
+            .unwrap()
+            .documents
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("Unknown window: {id}"))
+    }
+
+    pub fn remove(&self, id: &str) {
+        self.entries.lock().unwrap().documents.remove(id);
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    struct Silent;
+    impl DagNotifier for Silent {
+        fn replaced(&self, _: &Dag) {}
+    }
+
+    #[test]
+    fn windows_keep_separate_documents_and_never_reuse_closed_ids() {
+        let windows = DocumentWindows::default();
+        let first = windows.register(|_| Box::new(Silent));
+        let second = windows.register(|_| Box::new(Silent));
+        let mut doc = Dag::empty();
+        doc.serial = Some(5);
+        windows
+            .get(&second)
+            .unwrap()
+            .sync(doc, Prompts::new())
+            .unwrap();
+        assert_eq!(windows.get(&first).unwrap().read(|dag, _| dag.serial), None);
+        assert_eq!(
+            windows.get(&second).unwrap().read(|dag, _| dag.serial),
+            Some(5)
+        );
+        windows.remove(&first);
+        assert!(windows.get(&first).is_err());
+        assert_eq!(windows.register(|_| Box::new(Silent)), "w-3");
     }
 }

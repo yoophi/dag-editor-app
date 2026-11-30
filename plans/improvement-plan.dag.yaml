@@ -327,6 +327,7 @@ nodes:
   prompt: |-
     최신 MCP 리비전을 함께 지원한다(이전 방식의 `initialize`는 유지): `server/discover` 추가, 요청별 `_meta` 버전과 헤더(`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) 검증, 결과의 `resultType`·`ttlMs`·`cacheScope`, 미지원 메서드에 HTTP 404.
     완료 조건: 최신 리비전 클라이언트와 이전 방식 클라이언트가 모두 붙는다.
+  status: done
   title: MCP 2026-07-28 대응
   x: 640.0
   "y": 520.0
@@ -355,6 +356,8 @@ nodes:
   prompt: |-
     스킬 문서의 완료 조건을 확인하지 못했다. 이 저장소를 모르는 새 에이전트에 지침(`get_instructions`)만 주고 '로그인 기능 계획을 DAG로 올려 줘' 같은 요청을 시킨다. 한 번에 유효한 DAG가 올라가는지, 배치와 분기·반복을 지침대로 쓰는지 본다. 막힌 지점은 지침을 고친다.
     완료 조건: 세 가지 요청 중 세 번 모두 첫 시도에 `isError` 없이 올라간다.
+    결과: 독립 Codex 세션 세 개가 로그인 승인 분기, 번역 검토 반복(최대 3회), 세로 데이터 이전 계획을 각각 첫 set_dag로 올렸다.
+  status: done
   title: '스킬 검증: 새 에이전트로 시험'
   x: 960.0
   "y": 520.0
@@ -435,6 +438,7 @@ nodes:
     - Rust의 `LiveDag`를 창 ID로 나눈다. 웹뷰 이벤트는 그 창에만 보낸다(`emit_to`).
     닿는 곳: `main.rs`(창 생성, 메뉴), `application`의 `LiveDag`, `inbound`의 Tauri 커맨드(호출한 창 식별), `infrastructure`의 알림.
     완료 조건: 두 창에서 따로 편집해도 서로의 화면과 실행 취소 기록에 영향이 없다.
+  status: done
   title: '멀티 윈도우: 창마다 고유 ID와 문서'
   x: 2560.0
   "y": 390.0

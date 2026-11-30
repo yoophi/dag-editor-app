@@ -1,14 +1,35 @@
 import { createContext, useContext } from "react";
 
-/** The node under the pointer and the nodes one line away from it, so they and the lines between can stand out. */
-export const HoveredNode = createContext<{ id: string; near: Set<string> } | null>(null);
+type Relation = "predecessor" | "successor" | "both";
 
-/** Whether a node is the hovered one's neighbour. */
-export function useNear(id: string) {
-  return useContext(HoveredNode)?.near.has(id) ?? false;
+const colors: Record<Relation, string> = {
+  predecessor: "#bfdbfe",
+  successor: "#fed7aa",
+  both: "#e9d5ff",
+};
+
+/** Classify direct neighbours by arrow direction, including a return edge in a loop. */
+export function hoverRelations(id: string, edges: readonly { source: string; target: string }[]) {
+  const neighbours = new Map<string, Relation>();
+  function add(node: string, relation: Relation) {
+    if (node === id) return;
+    const previous = neighbours.get(node);
+    neighbours.set(node, previous && previous !== relation ? "both" : relation);
+  }
+  for (const { source, target } of edges) {
+    if (target === id) add(source, "predecessor");
+    if (source === id) add(target, "successor");
+  }
+  return { id, neighbours };
 }
 
-/** Whether a line touches the hovered node. */
+export const HoveredNode = createContext<ReturnType<typeof hoverRelations> | null>(null);
+
+export function useNeighbourColor(id: string) {
+  const relation = useContext(HoveredNode)?.neighbours.get(id);
+  return relation && colors[relation];
+}
+
 export function useTouching(source: string, target: string) {
   const hovered = useContext(HoveredNode)?.id;
   return hovered !== undefined && (hovered === source || hovered === target);

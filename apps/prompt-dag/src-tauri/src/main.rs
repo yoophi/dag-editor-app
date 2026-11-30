@@ -5,19 +5,74 @@ mod domain;
 mod inbound;
 mod infrastructure;
 
-use std::sync::Arc;
-use tauri::Manager;
+use application::DocumentWindows;
+use tauri::{
+    menu::{Menu, MenuItem, WINDOW_SUBMENU_ID},
+    AppHandle, Manager, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_dialog::DialogExt;
+
+fn open_document_window(app: &AppHandle) -> tauri::Result<String> {
+    let windows = app.state::<DocumentWindows>();
+    let id = windows.register(|id| {
+        Box::new(infrastructure::TauriNotifier {
+            app: app.clone(),
+            window: id.to_owned(),
+        })
+    });
+    let mut config = app.config().app.windows[0].clone();
+    config.label = id.clone();
+    config.title = format!("PromptDAG · {id}");
+    if let Err(error) =
+        WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build())
+    {
+        windows.remove(&id);
+        return Err(error);
+    }
+    Ok(id)
+}
 
 const MCP_ADDR: &str = "127.0.0.1:7438";
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .menu(|app| {
+            let menu = Menu::default(app)?;
+            let item = MenuItem::with_id(
+                app,
+                "new-document-window",
+                "새 창",
+                true,
+                Some("CmdOrCtrl+N"),
+            )?;
+            if let Some(window_menu) = menu.get(WINDOW_SUBMENU_ID) {
+                window_menu.as_submenu_unchecked().prepend(&item)?;
+            }
+            Ok(menu)
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "new-document-window" {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = open_document_window(&app) {
+                        app.dialog()
+                            .message(error.to_string())
+                            .title("새 창을 열 수 없습니다")
+                            .show(|_| {});
+                    }
+                });
+            }
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                window.state::<DocumentWindows>().remove(window.label());
+            }
+        })
         .setup(|app| {
-            let live = Arc::new(application::LiveDag::new(Box::new(
-                infrastructure::TauriNotifier(app.handle().clone()),
-            )));
-            app.manage(live.clone());
+            app.manage(DocumentWindows::default());
+            let initial = open_document_window(app.handle())?;
+            let live = app.state::<DocumentWindows>().get(&initial)?;
 
             // bind here so a busy port fails the launch loudly instead of leaving a dead MCP endpoint
             // PROMPT_DAG_MCP_ADDR moves it, for a second copy of the app or the smoke test

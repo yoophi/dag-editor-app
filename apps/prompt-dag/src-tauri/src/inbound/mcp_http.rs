@@ -16,17 +16,7 @@ use crate::{application::LiveDag, domain::Dag, infrastructure::DocumentData};
 
 const FORMATS: [&str; 3] = ["markdown", "xml", "checklist"];
 
-/// The protocol revisions this server speaks, newest first. All of them are the `initialize` handshake over plain
-/// HTTP POST; the stateless 2026-07-28 revision (server/discover, per-request versions) is not implemented.
-const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
-
-/// The revision to answer with: the client's when this server speaks it, otherwise the newest one it does.
-fn negotiate(requested: Option<&str>) -> &'static str {
-    VERSIONS
-        .iter()
-        .find(|version| Some(**version) == requested)
-        .unwrap_or(&VERSIONS[0])
-}
+mod protocol;
 
 /// What every client is told on connecting. Short, because some clients show it with every tool.
 const INSTRUCTIONS: &str = "PromptDAG shows the work plan the user is drawing as a DAG in its desktop app. \
@@ -366,16 +356,23 @@ fn count(document: &Value, list: &str) -> usize {
 }
 
 /// One JSON-RPC message in, one out. `None` for notifications.
-fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
+fn rpc(live: &LiveDag, req: &Value, modern: bool) -> Option<Value> {
     let id = req.get("id")?;
-    let result = match req["method"].as_str().unwrap_or("") {
-        "initialize" => json!({
-            "protocolVersion": negotiate(req["params"]["protocolVersion"].as_str()),
+    let method = req["method"].as_str().unwrap_or("");
+    let server_info = json!({ "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") });
+    let mut result = match method {
+        "server/discover" if modern => json!({
+            "supportedVersions": protocol::VERSIONS,
+            "capabilities": { "tools": {} },
+            "instructions": INSTRUCTIONS
+        }),
+        "initialize" if !modern => json!({
+            "protocolVersion": protocol::legacy_version(req["params"]["protocolVersion"].as_str()),
             "capabilities": { "tools": {} },
             "instructions": INSTRUCTIONS,
-            "serverInfo": { "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": server_info
         }),
-        "ping" => json!({}),
+        "ping" if !modern => json!({}),
         "tools/list" => json!({ "tools": tools() }),
         "tools/call" => {
             let (text, is_error) = match call(live, &req["params"]) {
@@ -390,6 +387,14 @@ fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
             );
         }
     };
+    if modern {
+        result["resultType"] = json!("complete");
+        result["_meta"] = json!({ "io.modelcontextprotocol/serverInfo": server_info });
+        if matches!(method, "tools/list" | "server/discover") {
+            result["ttlMs"] = json!(0);
+            result["cacheScope"] = json!("private");
+        }
+    }
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
@@ -402,16 +407,22 @@ async fn mcp(
     if headers.contains_key("origin") {
         return StatusCode::FORBIDDEN.into_response();
     }
-    // after the handshake a client names the revision on every request; one this server does not speak is refused
-    if let Some(version) = headers.get("mcp-protocol-version") {
-        if !version
-            .to_str()
-            .is_ok_and(|version| VERSIONS.contains(&version))
-        {
-            return StatusCode::BAD_REQUEST.into_response();
+    let modern = match protocol::is_modern(&headers, &req) {
+        Ok(modern) => modern,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "jsonrpc": "2.0", "id": req["id"], "error": error
+                })),
+            )
+                .into_response()
         }
-    }
-    match rpc(&live, &req) {
+    };
+    match rpc(&live, &req, modern) {
+        Some(res) if modern && res["error"]["code"] == -32601 => {
+            (StatusCode::NOT_FOUND, Json(res)).into_response()
+        }
         Some(res) => Json(res).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }
@@ -436,6 +447,10 @@ mod tests {
         }
     }
 
+    fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
+        super::rpc(live, req, false)
+    }
+
     fn tool(live: &LiveDag, name: &str, arguments: Value) -> Value {
         let req = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
         rpc(live, &req).unwrap()["result"].clone()
@@ -444,6 +459,109 @@ mod tests {
     fn read(live: &LiveDag) -> Value {
         let result = tool(live, "get_dag", json!({}));
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn modern_http_requests_share_an_endpoint_with_legacy_clients() {
+        tauri::async_runtime::block_on(async {
+            let live = Arc::new(LiveDag::new(Box::new(Count)));
+            let send = |headers, req| {
+                let state = State(live.clone());
+                async move {
+                    let res = mcp(state, headers, Json(req)).await;
+                    let status = res.status();
+                    let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                        .await
+                        .unwrap();
+                    (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+                }
+            };
+            let modern = |method: &'static str| {
+                let mut headers = HeaderMap::new();
+                headers.insert("mcp-protocol-version", protocol::MODERN.parse().unwrap());
+                headers.insert("mcp-method", method.parse().unwrap());
+                let req = json!({ "jsonrpc":"2.0", "id":7, "method":method, "params":{"_meta":{
+                    "io.modelcontextprotocol/protocolVersion":protocol::MODERN,
+                    "io.modelcontextprotocol/clientCapabilities":{}
+                }}});
+                (headers, req)
+            };
+
+            for method in ["server/discover", "tools/list"] {
+                let (headers, req) = modern(method);
+                let (status, res) = send(headers, req).await;
+                assert_eq!(status, StatusCode::OK);
+                let result = &res["result"];
+                assert_eq!(result["resultType"], "complete");
+                assert_eq!(result["ttlMs"], 0);
+                assert_eq!(result["cacheScope"], "private");
+                assert_eq!(
+                    result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+                    "prompt-dag"
+                );
+                if method == "server/discover" {
+                    assert_eq!(result["supportedVersions"], json!(protocol::VERSIONS));
+                    assert_eq!(result["instructions"], INSTRUCTIONS);
+                    assert_eq!(result["capabilities"]["tools"], json!({}));
+                }
+            }
+            let (mut headers, mut req) = modern("tools/call");
+            req["params"]["name"] = json!("get_dag");
+            headers.insert("mcp-name", "=?base64?Z2V0X2RhZw==?=".parse().unwrap());
+            let (status, res) = send(headers.clone(), req.clone()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(res["result"]["resultType"], "complete");
+            assert_eq!(res["result"]["isError"], false);
+            assert!(res["result"].get("ttlMs").is_none());
+
+            for (key, wrong) in [
+                ("mcp-protocol-version", "2025-11-25"),
+                ("mcp-method", "tools/list"),
+                ("mcp-name", "set_dag"),
+            ] {
+                for value in [None, Some(wrong)] {
+                    let mut bad = headers.clone();
+                    bad.remove(key);
+                    if let Some(value) = value {
+                        bad.insert(key, value.parse().unwrap());
+                    }
+                    let (status, res) = send(bad, req.clone()).await;
+                    assert_eq!(status, StatusCode::BAD_REQUEST);
+                    assert_eq!(res["id"], 7);
+                    assert_eq!(res["error"]["code"], -32020);
+                }
+            }
+            for field in [
+                "io.modelcontextprotocol/protocolVersion",
+                "io.modelcontextprotocol/clientCapabilities",
+            ] {
+                let mut bad = req.clone();
+                bad["params"]["_meta"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field);
+                let (status, res) = send(headers.clone(), bad).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST);
+                assert_eq!(res["error"]["code"], -32602);
+            }
+            headers.insert("mcp-protocol-version", "2999-01-01".parse().unwrap());
+            req["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2999-01-01");
+            let (status, res) = send(headers, req).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(res["error"]["code"], -32022);
+            assert_eq!(res["error"]["data"]["supported"], json!(protocol::VERSIONS));
+
+            let (headers, req) = modern("unknown");
+            let (status, res) = send(headers, req).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(res["error"]["code"], -32601);
+            let mut headers = HeaderMap::new();
+            headers.insert("mcp-protocol-version", "2025-11-25".parse().unwrap());
+            let (status, res) = send(headers, json!({"id": 8, "method":"tools/list"})).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(res["result"].get("resultType").is_none());
+            assert!(res["result"].get("cacheScope").is_none());
+        });
     }
 
     #[test]
