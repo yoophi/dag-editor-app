@@ -26,6 +26,26 @@ export function alignNodes(nodes: DagNode[], alignment: Alignment): DagNode[] {
     : node);
 }
 
+/** Spreads three or more selected nodes so the gaps between them are equal; the outermost two stay put. */
+export function distributeNodes(nodes: DagNode[], axis: "x" | "y"): DagNode[] {
+  const size = axis === "x" ? "width" : "height";
+  const selected = nodes.filter((node) => node.selected).sort((a, b) => a.position[axis] - b.position[axis]);
+  if (selected.length < 3) return nodes;
+  const boxes = selected.map(boxOf);
+  const last = boxes[boxes.length - 1];
+  const free = last[axis] + last[size] - boxes[0][axis] - boxes.reduce((sum, box) => sum + box[size], 0);
+  const gap = free / (boxes.length - 1);
+  const placed = new Map<string, number>();
+  let cursor = boxes[0][axis];
+  selected.forEach((node, index) => {
+    placed.set(node.id, cursor);
+    cursor += boxes[index][size] + gap;
+  });
+  return nodes.map((node) => placed.has(node.id)
+    ? { ...node, position: { ...node.position, [axis]: placed.get(node.id)! } }
+    : node);
+}
+
 export type Guides = { x?: number; y?: number };
 
 /** Snaps a dragged box so an edge or its centre lines up with the same edge or centre of another box, and reports the lines it snapped to. */
