@@ -84,6 +84,7 @@ fn tools() -> Value {
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
                                 "color": { "type": "string", "description": "The node's own background, #rrggbb. Omit for the default." },
+                                "done": { "type": "boolean", "description": "True for a step that is already finished." },
                                 "thenDown": { "type": "boolean", "description": "condition only: true when the nodes are stacked top to bottom, so `then` leaves at the bottom and `else` on the right. Keep it as read." },
                                 "x": { "type": "number" },
                                 "y": { "type": "number" }
@@ -160,7 +161,8 @@ fn tools() -> Value {
                     "title": { "type": "string" },
                     "prompt": { "type": "string" },
                     "kind": { "enum": ["task", "condition", "context"] },
-                    "color": { "type": "string", "description": "#rrggbb" }
+                    "color": { "type": "string", "description": "#rrggbb" },
+                    "done": { "type": "boolean", "description": "True once the step is finished: it shows a tick, and the prompt tells the agent to skip it. Mark your own steps done as you complete them." }
                 }
             }
         },

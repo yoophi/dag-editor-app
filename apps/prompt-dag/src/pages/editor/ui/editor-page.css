@@ -147,3 +147,4 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor-menu-field input { width: 100%; padding: 5px 8px; border: 1px solid #dcd8ca; border-radius: 6px; background: #fff; }
 .editor-side .editor-check { flex-direction: row; align-items: center; gap: 8px; }
 .editor-notice { bottom: 76px; border-color: #b9c6e3; color: #26324d; background: #eef1f9; }
+.editor .editor-menu .editor-menu-done { color: #2f6b45; }

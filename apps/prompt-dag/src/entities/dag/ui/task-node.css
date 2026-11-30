@@ -26,3 +26,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a finished step: a green tick in the other corner, and a title that steps back */
+.node-done {
+  position: absolute;
+  top: -8px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: #fff;
+  background: #3f8f5a;
+}
+[data-done="true"].task-node, [data-done="true"] .condition-node-title, [data-done="true"].subdag-node strong { color: #8a8f86; text-decoration: line-through; }

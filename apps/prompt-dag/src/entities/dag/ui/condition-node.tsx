@@ -1,5 +1,6 @@
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
 import { useEffect } from "react";
+import { Check } from "lucide-react";
 import { branchLabels, type DagNode } from "../model/document";
 import "./condition-node.css";
 
@@ -13,11 +14,12 @@ export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
   const refresh = useUpdateNodeInternals();
   useEffect(() => refresh(id), [id, data.thenDown, refresh]);
   return (
-    <div className="condition-node" data-selected={selected}>
+    <div className="condition-node" data-done={!!data.done} data-selected={selected}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" style={{ fill: data.color }} />
       </svg>
       <span className="node-id">{id}</span>
+      {data.done && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
       <span className="condition-node-title">{data.label}</span>
       <Handle type="target" position={Position.Left} />
       <Handle type="source" id={right} position={Position.Right} />

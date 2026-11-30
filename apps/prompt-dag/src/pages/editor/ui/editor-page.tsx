@@ -4,7 +4,7 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, CircleCheck, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -50,7 +50,8 @@ export function EditorPage() {
   const [menu, setMenu] = useState<{ edge?: string; node?: string; x: number; y: number } | null>(null);
   const menuEdge = editor.edges.find((edge) => edge.id === menu?.edge);
   const menuShape = menuEdge?.data?.shape;
-  const menuKind = editor.nodes.find((node) => node.id === menu?.node)?.type ?? "task";
+  const menuNode = editor.nodes.find((node) => node.id === menu?.node);
+  const menuKind = menuNode?.type ?? "task";
   const fileName = editor.path?.split(/[/\\]/).pop();
 
   function onKeyboard(event: KeyboardEvent) {
@@ -168,7 +169,7 @@ export function EditorPage() {
             onNodeContextMenu={(event, node) => {
               event.preventDefault();
               // blocks, sub DAGs and ghosts have no type to switch
-              if (node.type === "task" || node.type === "condition" || node.type === "context") {
+              if (node.type === "task" || node.type === "condition" || node.type === "context" || node.type === "subdag") {
                 setMenu({ node: node.id, x: event.clientX, y: event.clientY });
               }
             }}
@@ -239,7 +240,7 @@ export function EditorPage() {
                 else if (event.key === "ArrowUp") (item?.previousElementSibling as HTMLElement | null)?.focus();
               }}
             >
-              {menu.node && nodeKinds.map(([kind, label, Icon]) => (
+              {menuNode && menuNode.type !== "subdag" && nodeKinds.map(([kind, label, Icon]) => (
                 <button
                   key={kind}
                   type="button"
@@ -251,6 +252,11 @@ export function EditorPage() {
                   <Icon size={15} /> {label}
                 </button>
               ))}
+              {menuNode && menuNode.type !== "context" && (
+                <button type="button" role="menuitemcheckbox" aria-checked={!!menuNode.data.done} className="editor-menu-cut editor-menu-done" onClick={() => editor.setDone(menuNode.id, !menuNode.data.done)}>
+                  <CircleCheck size={15} /> {menuNode.data.done ? "완료 해제" : "완료로 표시"}
+                </button>
+              )}
               {menu.edge && edgeShapes.map(([shape, label, Icon]) => (
                 <button
                   key={label}
@@ -339,6 +345,16 @@ export function EditorPage() {
                     >
                       {nodeKinds.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
                     </select>
+                  </label>
+                )}
+                {editor.selected.type !== "context" && (
+                  <label className="editor-check">
+                    <input
+                      type="checkbox"
+                      checked={!!editor.selected.data.done}
+                      onChange={(event) => editor.setDone(editor.selected!.id, event.target.checked)}
+                    />
+                    완료 (프롬프트에서 건너뛸 작업으로 적힌다)
                   </label>
                 )}
                 {editor.selected.type === "condition" && (

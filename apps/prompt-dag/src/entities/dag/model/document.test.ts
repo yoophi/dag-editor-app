@@ -7,7 +7,7 @@ const node = (id: string, title: string, extra: object = {}) => ({ id, title, pr
 const loop: Dag = {
   version: 2,
   nodes: [
-    node("plan", "변경 계획"), node("implement", "구현·수정"), node("run", "테스트 실행"),
+    node("plan", "변경 계획", { done: true }), node("implement", "구현·수정"), node("run", "테스트 실행"),
     node("passed", "모두 통과?", { kind: "condition" }), node("report", "결과 보고"),
   ],
   edges: [
@@ -244,12 +244,12 @@ test("a step just added inside a sub DAG is not wired to the outside until it is
 
 test("the three prompt formats carry the same steps, in the same order, with the same branches", () => {
   const picks = {
-    markdown: (text: string) => text.match(/^#+ [\d.]+\. .*$|^- (참|거짓)이면.*$/gm),
-    checklist: (text: string) => text.match(/^ *- \[ \] [\d.]+\. .*$|^ *- (참|거짓)이면.*$/gm),
+    markdown: (text: string) => text.match(/^#+ [\d.]+\. .*$|^- (참|거짓)이면.*$/gm)?.map((line) => line.replace(/ \(완료\)$/, "")),
+    checklist: (text: string) => text.match(/^ *- \[[ x]\] [\d.]+\. .*$|^ *- (참|거짓)이면.*$/gm),
     xml: (text: string) => text.match(/<task id="[^"]*" ref="[^"]*" title="[^"]*"|<branch>[^<]*/g),
   };
   const plain = (line: string) => line
-    .replace(/^#+ |^ *- \[ \] |^ *- /, "")
+    .replace(/^#+ |^ *- \[[ x]\] |^ *- /, "")
     .replace(/<task id="([^"]*)" ref="([^"]*)" title="([^"]*)"/, "$1. [$2] $3").replace("<branch>", "")
     .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   for (const dag of samples) {
@@ -283,6 +283,23 @@ test("ids: new numbers never repeat, and a rename carries the lines along", () =
   // an id that is empty or already another step's is refused
   expect([renameNode(dag, "a", "b"), renameNode(dag, "a", " "), renameNode(dag, "a", "ghost:in")]).toEqual([null, null, null]);
   expect(composePrompt(renameNode(dag, "a", "T-1")!)).toContain("## 1. [T-1] a");
+});
+
+test("a finished step is saved as done and the prompt says to skip it", () => {
+  const dag: Dag = {
+    version: 2,
+    nodes: [
+      { id: "T-1", title: "설계", prompt: "설계한다", x: 0, y: 0, done: true },
+      { id: "T-2", title: "구현", prompt: "구현한다", x: 0, y: 0 },
+    ],
+    edges: [{ source: "T-1", target: "T-2" }],
+  };
+  expect(toDag(fromDag(dag).nodes, fromDag(dag).edges)).toEqual(dag);
+  // the finished step keeps its place and number, but its own instruction gives way to "skip"
+  expect(composePrompt(dag)).toContain("## 1. [T-1] 설계 (완료)\n\n이미 끝난 작업이다. 건너뛴다.\n\n## 2. [T-2] 구현\n\n선행 작업: 1\n\n구현한다");
+  expect(composePrompt(dag)).not.toContain("설계한다");
+  expect(composePrompt(dag, "checklist")).toContain("- [x] 1. [T-1] 설계\n  이미 끝난 작업이다. 건너뛴다.\n- [ ] 2. [T-2] 구현");
+  expect(composePrompt(dag, "xml")).toContain('<task id="1" ref="T-1" title="설계" done="true">');
 });
 
 test("sample DAGs are acyclic and survive the React Flow round trip", () => {
