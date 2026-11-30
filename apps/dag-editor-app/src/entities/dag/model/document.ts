@@ -1,7 +1,7 @@
 import { Position, type Edge, type Node } from "@xyflow/react";
 
 /** A step, or a background block (`type: "block"`) that only carries a label and a colour. */
-export type DagNode = Node<{ label: string; prompt: string; color?: string; dag?: Dag }>;
+export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
@@ -16,7 +16,8 @@ type Step = { id: string; kind?: "task" | "condition" | "subdag"; title: string;
 /** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
 type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape };
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
-type Block = { id: string; title: string; color: string; x: number; y: number; width: number; height: number };
+/** A `locked` block holds the nodes on it: they move with it and cannot be picked one by one. */
+type Block = { id: string; title: string; color: string; x: number; y: number; width: number; height: number; locked?: boolean };
 export type Dag = { version: 1; nodes: Step[]; edges: Link[]; blocks?: Block[] };
 
 export const maxNodes = 1_000;
@@ -31,6 +32,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
   const blocks = nodes.filter((node) => node.type === "block").map((node) => ({
     id: node.id, title: node.data.label, color: node.data.color ?? defaultBlockColor, ...node.position,
     width: node.width ?? node.measured?.width ?? 0, height: node.height ?? node.measured?.height ?? 0,
+    locked: node.data.locked || undefined,
   }));
   return {
     version: 1,
@@ -44,7 +46,13 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
   };
 }
 
+/** Whether a point lies on a block. A node belongs to a locked block when its top-left corner does. */
+export function holds(block: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) {
+  return point.x >= block.x && point.x <= block.x + block.width && point.y >= block.y && point.y <= block.y + block.height;
+}
+
 export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
+  const locked = (dag.blocks ?? []).filter((block) => block.locked);
   return {
     nodes: [...(dag.blocks ?? []).map((block): DagNode => ({
       id: block.id,
@@ -53,7 +61,7 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       width: block.width,
       height: block.height,
       zIndex: -1,
-      data: { label: block.title, prompt: "", color: block.color },
+      data: { label: block.title, prompt: "", color: block.color, locked: block.locked },
     })), ...dag.nodes.map((node): DagNode => ({
       id: node.id,
       type: node.kind === "condition" || node.kind === "subdag" ? node.kind : undefined,
@@ -61,6 +69,8 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       data: { label: node.title, prompt: node.prompt, dag: node.dag },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
+      // held by a locked block: clicks fall through to the block, which carries the node along
+      ...(locked.some((block) => holds(block, node)) && { selectable: false, draggable: false, className: "locked-member" }),
     }))],
     // React Flow's own `animated` (dashed) flag is what carries `back` on the canvas
     edges: dag.edges.map(({ source, target, branch, back, bend, shape }) => ({

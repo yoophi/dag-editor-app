@@ -22,6 +22,8 @@ struct BlockData {
     y: f64,
     width: f64,
     height: f64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -141,6 +143,7 @@ impl From<DocumentData> for Dag {
                     y: block.y,
                     width: block.width,
                     height: block.height,
+                    locked: block.locked,
                 })
                 .collect(),
         }
@@ -187,6 +190,7 @@ impl From<&Dag> for DocumentData {
                     y: block.y,
                     width: block.width,
                     height: block.height,
+                    locked: block.locked,
                 })
                 .collect(),
         }

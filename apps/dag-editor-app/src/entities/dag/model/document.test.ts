@@ -68,6 +68,14 @@ test("background blocks round-trip and stay out of the prompt", () => {
   expect(flow.nodes.map((node) => node.type)).toEqual(["block", undefined]);
   expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
   expect(composePrompt(dag)).not.toContain("그룹");
+
+  // locking the block holds the node on it; the lock is saved, the hold is worked out again on load
+  const locked: Dag = { ...dag, nodes: [...dag.nodes, { id: "far", title: "밖", prompt: "", x: 900, y: 0 }], blocks: [{ ...dag.blocks![0], locked: true }] };
+  const held = fromDag(locked);
+  expect(held.nodes.map((node) => [node.id, node.selectable, node.className])).toEqual([
+    ["g", undefined, undefined], ["a", false, "locked-member"], ["far", undefined, undefined],
+  ]);
+  expect(toDag(held.nodes, held.edges)).toEqual(locked);
 });
 
 test("a sub DAG folds, numbers its own steps, and unfolds onto its first and last steps", () => {

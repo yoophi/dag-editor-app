@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, isGhost, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
 
@@ -77,14 +77,14 @@ export function useEditor() {
   }, [snapshot, linked]);
 
   /** Puts a DAG on the canvas. Inside a sub DAG (`frames` not empty) it is framed by ghosts for its surroundings. */
-  function show(document: Dag, frames: typeof stack) {
+  function show(document: Dag, frames: typeof stack, refit = true) {
     const next = fromDag(document);
     const frame = frames[frames.length - 1];
     const around = frame ? boundary(frame.parent, frame.id, document) : { nodes: [], edges: [] };
     setNodes([...next.nodes, ...around.nodes]);
     setEdges([...next.edges, ...around.edges]);
     setStack(frames);
-    setDocumentKey((key) => key + 1);
+    if (refit) setDocumentKey((key) => key + 1);
   }
 
   // the ghosts hang off the sub DAG's first and last steps, which change as lines are drawn and cut
@@ -147,6 +147,21 @@ export function useEditor() {
         dropPosition.current = null;
         if (guides.x !== undefined || guides.y !== undefined) setGuides({});
       }
+      // a locked block carries the nodes on it: move them by as much as the block is about to move
+      // (after snapping above, so both move by the snapped amount)
+      for (const move of changes) {
+        if (move.type !== "position" || !move.position) continue;
+        const to = move.position;
+        setNodes((current) => {
+          const block = current.find((node) => node.id === move.id && node.type === "block" && node.data.locked);
+          if (!block) return current;
+          const area = { ...block.position, width: block.width ?? 0, height: block.height ?? 0 };
+          const [dx, dy] = [to.x - block.position.x, to.y - block.position.y];
+          return current.map((node) => node.className === "locked-member" && holds(area, node.position)
+            ? { ...node, position: { x: node.position.x + dx, y: node.position.y + dy } }
+            : node);
+        });
+      }
       onNodesChange(changes);
     },
     /** Folds the selected nodes into one sub DAG node. */
@@ -176,6 +191,11 @@ export function useEditor() {
       const id = nodes.find((node) => node.selected && node.type === "subdag")?.id;
       if (!id) return;
       show(expand(view, id), stack);
+    },
+    /** Locks or unlocks the selected block. Locked, it moves the nodes on it and they cannot be picked one by one. */
+    toggleLock: () => {
+      const id = nodes.find((node) => node.selected && node.type === "block")?.id;
+      show({ ...view, blocks: view.blocks?.map((block) => block.id === id ? { ...block, locked: !block.locked } : block) }, stack, false);
     },
     canAddBlock: nodes.some((node) => node.selected && node.type !== "block"),
     /** Puts a background block behind the selected nodes, sized to hold them with room for its title. */

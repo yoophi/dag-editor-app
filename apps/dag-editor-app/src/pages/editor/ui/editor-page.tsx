@@ -4,7 +4,7 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Copy, CornerDownRight, FolderOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Copy, CornerDownRight, FolderOpen, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, BlockNode, ConditionNode, SubdagNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -209,6 +209,14 @@ export function EditorPage() {
                     onChange={(event) => editor.updateSelected({ color: event.target.value })}
                   />
                 </label>
+                <button
+                  type="button"
+                  aria-pressed={!!editor.selected.data.locked}
+                  title="잠그면 배경을 옮길 때 위의 노드가 함께 움직이고, 노드를 하나씩 선택할 수 없습니다"
+                  onClick={editor.toggleLock}
+                >
+                  {editor.selected.data.locked ? <><LockOpen size={16} /> 잠금 풀기</> : <><Lock size={16} /> 잠그기</>}
+                </button>
               </>
             ) : editor.selected ? (
               <>

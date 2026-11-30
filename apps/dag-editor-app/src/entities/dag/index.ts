@@ -5,6 +5,6 @@ export { BlockNode } from "./ui/block-node";
 export { ConditionNode } from "./ui/condition-node";
 export { SubdagNode } from "./ui/subdag-node";
 export {
-  boundary, branchLabels, collapse, composePrompt, defaultBlockColor, expand, isGhost, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  boundary, branchLabels, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "./model/document";
