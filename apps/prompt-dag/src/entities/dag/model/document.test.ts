@@ -219,6 +219,26 @@ test("a step just added inside a sub DAG is not wired to the outside until it is
   expect(boundary(parent, "g", { ...inner, edges: [] }).edges).toHaveLength(6);
 });
 
+test("the three prompt formats carry the same steps, in the same order, with the same branches", () => {
+  const picks = {
+    markdown: (text: string) => text.match(/^#+ [\d.]+\. .*$|^- (참|거짓)이면.*$/gm),
+    checklist: (text: string) => text.match(/^ *- \[ \] [\d.]+\. .*$|^ *- (참|거짓)이면.*$/gm),
+    xml: (text: string) => text.match(/<task id="[^"]*" title="[^"]*"|<branch>[^<]*/g),
+  };
+  const plain = (line: string) => line
+    .replace(/^#+ |^ *- \[ \] |^ *- /, "")
+    .replace(/<task id="([^"]*)" title="([^"]*)"/, "$1. $2").replace("<branch>", "")
+    .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  for (const dag of Object.values(templates)) {
+    const [markdown, checklist, xml] = (["markdown", "checklist", "xml"] as const).map((format) =>
+      (picks[format](composePrompt(dag, format)) ?? []).map(plain));
+    expect(checklist).toEqual(markdown);
+    expect(xml).toEqual(markdown);
+  }
+  const xml = composePrompt({ version: 2, nodes: [{ id: "a", title: 'a < "b"', prompt: "x & y", x: 0, y: 0 }], edges: [] }, "xml");
+  expect(xml).toContain('<task id="1" title="a &lt; &quot;b&quot;">\n    x &amp; y\n  </task>');
+});
+
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);

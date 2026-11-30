@@ -22,37 +22,40 @@ pub trait DagNotifier: Send + Sync {
     fn replaced(&self, document: &Dag);
 }
 
-/// The DAG on screen and the prompt composed from it, shared by the webview and coding agents.
+/// The execution prompt in each format the webview composes, keyed by the format's name.
+pub type Prompts = std::collections::HashMap<String, String>;
+
+/// The DAG on screen and the prompts composed from it, shared by the webview and coding agents.
 pub struct LiveDag {
-    state: Mutex<(Dag, String)>,
+    state: Mutex<(Dag, Prompts)>,
     notifier: Box<dyn DagNotifier>,
 }
 
 impl LiveDag {
     pub fn new(notifier: Box<dyn DagNotifier>) -> Self {
         Self {
-            state: Mutex::new((Dag::empty(), String::new())),
+            state: Mutex::new((Dag::empty(), Prompts::new())),
             notifier,
         }
     }
 
-    /// An agent replaces the DAG. The prompt stays empty until the webview recomposes it and syncs back.
+    /// An agent replaces the DAG. The prompts stay empty until the webview recomposes them and syncs back.
     pub fn replace(&self, document: Dag) -> Result<(), String> {
         document.validate()?;
         let mut state = self.state.lock().unwrap();
-        *state = (document, String::new());
+        *state = (document, Prompts::new());
         self.notifier.replaced(&state.0);
         Ok(())
     }
 
     /// The webview reports what the user sees now.
-    pub fn sync(&self, document: Dag, prompt: String) -> Result<(), String> {
+    pub fn sync(&self, document: Dag, prompts: Prompts) -> Result<(), String> {
         document.validate()?;
-        *self.state.lock().unwrap() = (document, prompt);
+        *self.state.lock().unwrap() = (document, prompts);
         Ok(())
     }
 
-    pub fn read<T>(&self, view: impl FnOnce(&Dag, &str) -> T) -> T {
+    pub fn read<T>(&self, view: impl FnOnce(&Dag, &Prompts) -> T) -> T {
         let state = self.state.lock().unwrap();
         view(&state.0, &state.1)
     }

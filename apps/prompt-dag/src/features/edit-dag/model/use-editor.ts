@@ -26,7 +26,9 @@ export function useEditor() {
   // moving things around does not change the prompt, so it is only recomposed when the structure or wording does
   const structure = useMemo(() => JSON.stringify(dag, (key, value) =>
     key === "x" || key === "y" || key === "bend" || key === "width" || key === "height" ? undefined : value), [dag]);
-  const prompt = useMemo(() => composePrompt(dag), [structure]);
+  const prompts = useMemo(() => ({
+    markdown: composePrompt(dag, "markdown"), xml: composePrompt(dag, "xml"), checklist: composePrompt(dag, "checklist"),
+  }), [structure]);
   const [saved, setSaved] = useState(snapshot);
   const [documentKey, setDocumentKey] = useState(0);
   const [guides, setGuides] = useState<Guides>({});
@@ -75,7 +77,7 @@ export function useEditor() {
   useEffect(() => {
     if (!isTauri() || !linked) return;
     // a DAG that is invalid for a moment (say, a title being retyped) is not reported; agents keep the last valid one
-    const timer = setTimeout(() => void syncDocument(dag, prompt).catch(() => {}), 200);
+    const timer = setTimeout(() => void syncDocument(dag, prompts).catch(() => {}), 200);
     return () => clearTimeout(timer);
   }, [snapshot, linked]);
 
@@ -316,7 +318,7 @@ export function useEditor() {
     distribute: (axis: "x" | "y") => setNodes((current) => distributeNodes(current, axis)),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
     selected: nodes.find((node) => node.selected),
-    prompt,
+    prompts,
     canAddNode: nodes.length < maxNodes,
     clearError: () => setError(null),
     updateSelected,

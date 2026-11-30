@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -41,6 +41,7 @@ export function EditorPage() {
   const editor = useEditor();
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<"inspector" | "prompt">("inspector");
+  const [format, setFormat] = useState<PromptFormat>("markdown");
   // picking something on the canvas brings its inspector forward
   const selectedId = editor.selected?.id;
   useEffect(() => { if (selectedId) setTab("inspector"); }, [selectedId]);
@@ -84,7 +85,7 @@ export function EditorPage() {
   }, [editor.error]);
 
   async function copyPrompt() {
-    await navigator.clipboard.writeText(editor.prompt);
+    await navigator.clipboard.writeText(editor.prompts[format]);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
@@ -375,7 +376,13 @@ export function EditorPage() {
               실행 프롬프트
               <button type="button" onClick={() => void copyPrompt()}><Copy size={14} /> {copied ? "복사됨" : "복사"}</button>
             </h2>
-            <pre tabIndex={0}>{editor.prompt}</pre>
+            <label className="editor-check">
+              형식
+              <select value={format} onChange={(event) => setFormat(event.target.value as PromptFormat)}>
+                {Object.entries(promptFormats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <pre tabIndex={0}>{editor.prompts[format]}</pre>
           </section>
           )}
         </aside>
