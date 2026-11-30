@@ -240,8 +240,11 @@ export function useEditor() {
       const withSelection = edges.find((edge) => edge.id === id)?.selected;
       void flow.deleteElements({ edges: edges.filter((edge) => edge.id === id || (withSelection && edge.selected)) });
     },
-    /** Rearranges the canvas into vertical stacks. */
-    tidy: () => show(stackVertically(view), stack),
+    canStack: nodes.filter((node) => node.selected && node.type !== "block").length > 1,
+    /** Rearranges the selected nodes into vertical stacks, in place. */
+    stackSelected: () => show(
+      stackVertically(view, new Set(nodes.filter((node) => node.selected).map((node) => node.id))), stack, false,
+    ),
     canDistribute: nodes.filter((node) => node.selected).length > 2,
     distribute: (axis: "x" | "y") => setNodes((current) => distributeNodes(current, axis)),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,

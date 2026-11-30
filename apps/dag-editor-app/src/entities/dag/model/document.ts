@@ -116,10 +116,19 @@ function topoSort(dag: Dag) {
 export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64] } as const;
 
 /**
- * Lays the DAG out as vertical stacks: steps that follow one another go straight down a column,
- * and every extra line out of a step starts a new column to its right.
+ * Lays the chosen nodes out as vertical stacks, starting from their top-left corner: steps that follow one
+ * another go straight down a column, and every extra line out of a step starts a new column to its right.
+ * Nodes that were not chosen, and the lines that reach them, are left alone.
  */
-export function stackVertically(dag: Dag): Dag {
+export function stackVertically(whole: Dag, ids: Set<string>): Dag {
+  const dag = {
+    ...whole,
+    nodes: whole.nodes.filter((node) => ids.has(node.id)),
+    edges: whole.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
+  };
+  if (dag.nodes.length === 0) return whole;
+  const left = Math.min(...dag.nodes.map((node) => node.x));
+  const top = Math.min(...dag.nodes.map((node) => node.y));
   const forward = dag.edges.filter((edge) => !edge.back);
   const column = new Map<string, number>();
   // a step that branched off sideways, and the step it branched from
@@ -150,12 +159,16 @@ export function stackVertically(dag: Dag): Dag {
       .map((edge) => row.get(edge.source)! + (beside.get(node.id) === edge.source ? 0 : 1))));
   }
   return {
-    ...dag,
-    nodes: dag.nodes.map((node) => column.has(node.id)
-      ? { ...node, x: column.get(node.id)! * 280 + (sizes.subdag[0] - sizes[node.kind ?? "task"][0]) / 2, y: row.get(node.id)! * 130 }
+    ...whole,
+    nodes: whole.nodes.map((node) => column.has(node.id)
+      ? {
+        ...node,
+        x: left + column.get(node.id)! * 280 + (sizes.subdag[0] - sizes[node.kind ?? "task"][0]) / 2,
+        y: top + row.get(node.id)! * 130,
+      }
       : node),
     // a dragged line position belonged to the old layout
-    edges: dag.edges.map((edge) => ({ ...edge, bend: undefined })),
+    edges: whole.edges.map((edge) => dag.edges.includes(edge) ? { ...edge, bend: undefined } : edge),
   };
 }
 
