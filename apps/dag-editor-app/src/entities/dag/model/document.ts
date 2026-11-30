@@ -24,6 +24,9 @@ export const maxTitleLength = 160;
 export const maxPromptLength = 20_000;
 export const defaultBlockColor = "#7c9cbf";
 
+/** Ghosts stand in for what surrounds a sub DAG while it is edited alone. They are drawn but never saved. */
+export const isGhost = (id: string) => id.startsWith("ghost:");
+
 export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
   const blocks = nodes.filter((node) => node.type === "block").map((node) => ({
     id: node.id, title: node.data.label, color: node.data.color ?? defaultBlockColor, ...node.position,
@@ -32,10 +35,10 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
   return {
     version: 1,
     blocks: blocks.length > 0 ? blocks : undefined,
-    nodes: nodes.filter((node) => node.type !== "block").map((node) => ({
+    nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
       id: node.id, kind: node.type === "condition" || node.type === "subdag" ? node.type : undefined, dag: node.data.dag, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
-    edges: edges.map(({ source, target, sourceHandle, animated, data }) => ({
+    edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape,
     })),
   };
@@ -199,15 +202,52 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | null {
   return topoSort(folded).length === folded.nodes.length ? folded : null;
 }
 
+/** The steps a DAG starts with and the steps it finishes on: where lines from outside a sub DAG arrive and leave. */
+function ends(dag: Dag) {
+  const forward = dag.edges.filter((edge) => !edge.back);
+  return {
+    firsts: dag.nodes.filter((node) => !forward.some((edge) => edge.target === node.id)),
+    lasts: dag.nodes.filter((node) => !forward.some((edge) => edge.source === node.id)),
+  };
+}
+
+/**
+ * What to draw around a sub DAG edited on its own: an 입력 ghost naming the outside steps that lead into it,
+ * wired to its first steps, and a 결과 ghost naming the steps that follow, wired from its last ones.
+ */
+export function boundary(parent: Dag, id: string, inner: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
+  const titles = (ids: string[]) =>
+    ids.map((other) => parent.nodes.find((node) => node.id === other)?.title ?? other).join(", ") || "연결 없음";
+  const before = parent.edges.filter((edge) => edge.target === id && !edge.back).map((edge) => edge.source);
+  const after = parent.edges.filter((edge) => edge.source === id).map((edge) => edge.target);
+  const xs = inner.nodes.map((node) => node.x);
+  const ys = inner.nodes.map((node) => node.y);
+  const y = ys.length > 0 ? (Math.min(...ys) + Math.max(...ys)) / 2 : 0;
+  const ghost = (ghostId: string, label: string, x: number): DagNode => ({
+    id: ghostId, className: "ghost-node", position: { x, y }, data: { label, prompt: "" },
+    selectable: false, deletable: false, draggable: false, connectable: false,
+    sourcePosition: Position.Right, targetPosition: Position.Left,
+  });
+  const link = (source: string, target: string): DagEdge => ({
+    id: `${source}->${target}`, source, target, className: "ghost-edge", selectable: false, deletable: false, focusable: false,
+  });
+  const { firsts, lasts } = ends(inner);
+  return {
+    nodes: [
+      ghost("ghost:in", `입력 ← ${titles(before)}`, Math.min(...xs, 0) - 260),
+      ghost("ghost:out", `결과 → ${titles(after)}`, Math.max(...xs, 0) + 300),
+    ],
+    edges: [...firsts.map((node) => link("ghost:in", node.id)), ...lasts.map((node) => link(node.id, "ghost:out"))],
+  };
+}
+
 /** Puts a sub DAG's nodes back on the canvas. Lines into it go to its first steps, lines out of it leave its last ones. */
 export function expand(dag: Dag, id: string): Dag {
   const group = dag.nodes.find((node) => node.id === id);
   if (!group?.dag) return dag;
   const taken = new Set(dag.nodes.map((node) => node.id));
   const rename = (inner: string) => taken.has(inner) ? `${id}/${inner}` : inner;
-  const forward = group.dag.edges.filter((edge) => !edge.back);
-  const firsts = group.dag.nodes.filter((node) => !forward.some((edge) => edge.target === node.id));
-  const lasts = group.dag.nodes.filter((node) => !forward.some((edge) => edge.source === node.id));
+  const { firsts, lasts } = ends(group.dag);
   return {
     ...dag,
     nodes: [

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { collapse, composePrompt, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
+import { boundary, collapse, composePrompt, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
 
 const edges = [{ source: "a", target: "b" }, { source: "b", target: "c" }];
 
@@ -92,6 +92,13 @@ test("a sub DAG folds, numbers its own steps, and unfolds onto its first and las
 
   const flow = fromDag(folded);
   expect(toDag(flow.nodes, flow.edges)).toEqual(folded);
+
+  // edited on its own, the sub DAG is framed by ghosts for what leads in and what follows; they are never saved
+  const inner = fromDag(group.dag!);
+  const around = boundary(folded, "g", group.dag!);
+  expect(around.nodes.map((node) => node.data.label)).toEqual(["입력 ← a", "결과 → d"]);
+  expect(around.edges.map((edge) => edge.id)).toEqual(["ghost:in->b", "c->ghost:out"]);
+  expect(toDag([...inner.nodes, ...around.nodes], [...inner.edges, ...around.edges])).toEqual(group.dag);
   const unfolded = expand(folded, "g");
   expect(unfolded.nodes.map((node) => [node.id, node.x])).toEqual([["a", 0], ["d", 300], ["b", 100], ["c", 200]]);
   expect(unfolded.edges.map((edge) => `${edge.source}>${edge.target}`).sort()).toEqual(["a>b", "b>c", "c>d"]);

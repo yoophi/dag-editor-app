@@ -4,7 +4,7 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Copy, CornerDownRight, FolderOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, BlockNode, ConditionNode, SubdagNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -106,14 +106,22 @@ export function EditorPage() {
             selectionMode={SelectionMode.Partial}
             panOnDrag={panButtons}
             panOnScroll
+            onNodeDoubleClick={(_, node) => { if (node.type === "subdag") editor.enter(node.id); }}
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
+              if (edge.className === "ghost-edge") return;
               setEdgeMenu({ id: edge.id, x: event.clientX, y: event.clientY });
             }}
             minZoom={0.2}
             fitView
           >
             <Background />
+            {editor.editing !== null && (
+              <Panel position="top-center" className="editor-inside">
+                <button type="button" onClick={editor.back}><ArrowLeft size={16} /> 돌아가기</button>
+                <span role="status">서브 DAG 편집: {editor.editing}</span>
+              </Panel>
+            )}
             <Panel position="top-left" className="editor-align" role="group" aria-label="선택한 노드 정렬">
               {alignButtons.map(([alignment, label, Icon]) => (
                 <button key={alignment} type="button" disabled={!editor.selected} aria-label={label} title={label} onClick={() => editor.align(alignment)}>
@@ -205,7 +213,10 @@ export function EditorPage() {
             ) : editor.selected ? (
               <>
                 {editor.selected.type === "subdag" ? (
-                  <button type="button" onClick={editor.unfoldSelected}><PackageOpen size={16} /> 펼쳐서 편집</button>
+                  <div className="editor-row">
+                    <button type="button" onClick={() => editor.enter(editor.selected!.id)} title="이 서브 DAG만 보이는 화면에서 편집 (더블클릭)"><Package size={16} /> 편집</button>
+                    <button type="button" onClick={editor.unfoldSelected} title="묶음을 풀어 안의 노드를 캔버스에 되돌림"><PackageOpen size={16} /> 묶음 풀기</button>
+                  </div>
                 ) : (
                   <label>
                     유형

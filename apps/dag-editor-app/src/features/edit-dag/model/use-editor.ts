@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  collapse, composePrompt, createsCycle, defaultBlockColor, expand, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, isGhost, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
 
@@ -14,7 +14,14 @@ export function useEditor() {
   const flow = useReactFlow<DagNode, DagEdge>();
   const [nodes, setNodes, onNodesChange] = useNodesState(initial.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
-  const dag = useMemo(() => toDag(nodes, edges), [nodes, edges]);
+  // `view` is what the canvas shows: the whole DAG, or one sub DAG being edited on its own.
+  // `stack` remembers the DAGs it was entered from, so `dag` is always the whole document.
+  const [stack, setStack] = useState<{ parent: Dag; id: string }[]>([]);
+  const view = useMemo(() => toDag(nodes, edges), [nodes, edges]);
+  const dag = useMemo(() => stack.reduceRight<Dag>((inner, frame) => ({
+    ...frame.parent,
+    nodes: frame.parent.nodes.map((node) => node.id === frame.id ? { ...node, dag: inner } : node),
+  }), view), [view, stack]);
   const snapshot = useMemo(() => JSON.stringify(dag), [dag]);
   const prompt = useMemo(() => composePrompt(dag), [dag]);
   const [saved, setSaved] = useState(snapshot);
@@ -53,12 +60,7 @@ export function useEditor() {
   // coding agents work on the same DAG over MCP: their replacement lands here, every edit here is reported back
   useEffect(() => {
     if (!isTauri()) return;
-    function apply(document: Dag) {
-      const next = fromDag(document);
-      setNodes(next.nodes);
-      setEdges(next.edges);
-      setDocumentKey((key) => key + 1);
-    }
+    const apply = (document: Dag) => show(document, []);
     const stop = onAgentDocument(apply);
     // pick up a DAG an agent set before this window was listening, and only then start reporting ours
     void liveDocument()
@@ -74,12 +76,28 @@ export function useEditor() {
     return () => clearTimeout(timer);
   }, [snapshot, linked]);
 
+  /** Puts a DAG on the canvas. Inside a sub DAG (`frames` not empty) it is framed by ghosts for its surroundings. */
+  function show(document: Dag, frames: typeof stack) {
+    const next = fromDag(document);
+    const frame = frames[frames.length - 1];
+    const around = frame ? boundary(frame.parent, frame.id, document) : { nodes: [], edges: [] };
+    setNodes([...next.nodes, ...around.nodes]);
+    setEdges([...next.edges, ...around.edges]);
+    setStack(frames);
+    setDocumentKey((key) => key + 1);
+  }
+
+  // the ghosts hang off the sub DAG's first and last steps, which change as lines are drawn and cut
+  const frame = stack[stack.length - 1];
+  const ghostEdges = frame ? boundary(frame.parent, frame.id, view).edges : [];
+  useEffect(() => {
+    if (frame) setEdges((current) => [...current.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)), ...ghostEdges]);
+  }, [ghostEdges.map((edge) => edge.id).join()]);
+
   function replace(document: Dag, filePath: string | null) {
     const next = fromDag(document);
-    setNodes(next.nodes);
-    setEdges(next.edges);
     setSaved(JSON.stringify(toDag(next.nodes, next.edges)));
-    setDocumentKey((key) => key + 1);
+    show(document, []);
     setPath(filePath);
     setError(null);
   }
@@ -134,19 +152,30 @@ export function useEditor() {
     /** Folds the selected nodes into one sub DAG node. */
     foldSelected: () => {
       const ids = new Set(nodes.filter((node) => node.selected && node.type !== "block").map((node) => node.id));
-      const folded = collapse(dag, ids, crypto.randomUUID());
+      const folded = collapse(view, ids, crypto.randomUUID());
       if (!folded) return setError("선택한 노드 사이에 선택하지 않은 노드가 끼어 있어 묶을 수 없습니다. 그 노드도 함께 선택하세요.");
-      const next = fromDag(folded);
-      setNodes(next.nodes);
-      setEdges(next.edges);
+      show(folded, stack);
+    },
+    /** The title of the sub DAG being edited on its own, or null on the whole DAG. */
+    editing: frame ? frame.parent.nodes.find((node) => node.id === frame.id)?.title ?? "" : null,
+    /** Opens a sub DAG on a canvas of its own. */
+    enter: (id: string) => {
+      const inner = view.nodes.find((node) => node.id === id)?.dag;
+      if (inner) show(inner, [...stack, { parent: view, id }]);
+    },
+    /** Returns to the DAG the sub DAG was opened from, keeping the edits made inside. */
+    back: () => {
+      if (!frame) return;
+      show({
+        ...frame.parent,
+        nodes: frame.parent.nodes.map((node) => node.id === frame.id ? { ...node, dag: view } : node),
+      }, stack.slice(0, -1));
     },
     /** Puts the selected sub DAG's nodes back on the canvas so they can be edited. */
     unfoldSelected: () => {
       const id = nodes.find((node) => node.selected && node.type === "subdag")?.id;
       if (!id) return;
-      const next = fromDag(expand(dag, id));
-      setNodes(next.nodes);
-      setEdges(next.edges);
+      show(expand(view, id), stack);
     },
     canAddBlock: nodes.some((node) => node.selected && node.type !== "block"),
     /** Puts a background block behind the selected nodes, sized to hold them with room for its title. */

@@ -109,3 +109,9 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor .react-flow__node-condition.selected { outline: none; }
 .editor .react-flow__edge.selected .react-flow__edge-path { stroke: #2563eb; stroke-width: 2.5; }
 .editor .react-flow__selection, .editor .react-flow__nodesselection-rect { border: 1.5px dashed #2563eb; background: rgb(37 99 235 / .08); }
+
+.editor-row { display: flex; gap: 6px; }
+.editor-inside { display: flex; align-items: center; gap: 10px; padding: 5px 12px 5px 5px; border: 1px solid #c9d2ea; border-radius: 9px; background: #eef1f9; font-weight: 700; }
+/* stand-ins for what surrounds a sub DAG: visibly not part of it, and not editable */
+.editor .react-flow__node.ghost-node { border: 1.5px dashed #9aa0a8; color: #5d636b; background: #f3f3f0; cursor: default; }
+.editor .react-flow__edge.ghost-edge .react-flow__edge-path { stroke: #9aa0a8; stroke-dasharray: 4 4; }
