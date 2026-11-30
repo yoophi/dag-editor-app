@@ -12,7 +12,7 @@ test("createsCycle rejects back edges and self loops only", () => {
 
 test("composePrompt orders steps after their dependencies", () => {
   const dag: Dag = {
-    version: 1,
+    version: 2,
     nodes: ["c", "b", "a"].map((id) => ({ id, title: id.toUpperCase(), prompt: `do ${id}`, x: 0, y: 0 })),
     edges: [...edges, { source: "a", target: "c" }],
   };
@@ -25,9 +25,9 @@ test("composePrompt orders steps after their dependencies", () => {
 test("composePrompt spells out condition branches", () => {
   const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 0, y: 0 });
   const prompt = composePrompt({
-    version: 1,
+    version: 2,
     nodes: [step("ok?", "condition"), step("fallback"), step("go")],
-    edges: [{ source: "ok?", target: "fallback", branch: "no" }, { source: "ok?", target: "go", branch: "yes" }],
+    edges: [{ source: "ok?", target: "fallback", branch: "else" }, { source: "ok?", target: "go", branch: "then" }],
   });
   expect(prompt).toContain("## 1. 조건: ok?\n\n- 참이면 3번 작업으로 진행\n- 거짓이면 2번 작업으로 진행");
   expect(prompt).toContain("## 2. fallback\n\n선행 작업: 1(거짓일 때)");
@@ -42,16 +42,16 @@ test("a back edge loops without breaking the order", () => {
 
 test("unconnected steps are offered as parallel work, a condition's two exits are not", () => {
   const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 0, y: 0 });
-  const cut = composePrompt({ version: 1, nodes: [step("a"), step("b"), step("c")], edges: [{ source: "a", target: "c" }] });
+  const cut = composePrompt({ version: 2, nodes: [step("a"), step("b"), step("c")], edges: [{ source: "a", target: "c" }] });
   expect(cut).toContain("병렬로 진행합니다");
   expect(cut).toContain("## 1. a\n\n병렬 진행 가능: 2");
   expect(cut).toContain("## 3. c\n\n선행 작업: 1");
   expect(cut).not.toContain("병렬 진행 가능: 3");
 
   const branched = composePrompt({
-    version: 1,
+    version: 2,
     nodes: [step("ok?", "condition"), step("yes"), step("no")],
-    edges: [{ source: "ok?", target: "yes", branch: "yes" }, { source: "ok?", target: "no", branch: "no" }],
+    edges: [{ source: "ok?", target: "yes", branch: "then" }, { source: "ok?", target: "no", branch: "else" }],
   });
   expect(branched).toContain("번호 순서대로");
   expect(branched).not.toContain("병렬 진행 가능");
@@ -59,7 +59,7 @@ test("unconnected steps are offered as parallel work, a condition's two exits ar
 
 test("background blocks round-trip and stay out of the prompt", () => {
   const dag: Dag = {
-    version: 1,
+    version: 2,
     nodes: [{ id: "a", title: "A", prompt: "", x: 0, y: 0 }],
     edges: [],
     blocks: [{ id: "g", title: "그룹", color: "#aabbcc", x: -20, y: -40, width: 300, height: 160 }],
@@ -81,7 +81,7 @@ test("background blocks round-trip and stay out of the prompt", () => {
 test("a sub DAG folds, numbers its own steps, and unfolds onto its first and last steps", () => {
   const step = (id: string, x: number) => ({ id, title: id, prompt: "", x, y: 10 });
   const dag: Dag = {
-    version: 1,
+    version: 2,
     nodes: [step("a", 0), step("b", 100), step("c", 200), step("d", 300)],
     edges: [{ source: "a", target: "b" }, { source: "b", target: "c" }, { source: "c", target: "d" }],
   };
@@ -118,12 +118,12 @@ test("a sub DAG folds, numbers its own steps, and unfolds onto its first and las
 test("stackVertically runs a sequence straight down and sends extra lines to the right", () => {
   const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 7, y: 7 });
   const dag: Dag = {
-    version: 1,
+    version: 2,
     nodes: [step("a"), step("b"), step("c"), step("side"), step("ok?", "condition"), step("no"), step("yes"), step("end"), { ...step("out"), x: 900 }],
     edges: [
       { source: "a", target: "b", bend: { x: 5, y: 5 } }, { source: "b", target: "c" }, { source: "b", target: "side" },
-      { source: "c", target: "ok?" }, { source: "ok?", target: "yes", branch: "yes" }, { source: "ok?", target: "no", branch: "no" },
-      { source: "ok?", target: "a", branch: "no", back: true }, { source: "end", target: "out", bend: { x: 1, y: 1 } },
+      { source: "c", target: "ok?" }, { source: "ok?", target: "yes", branch: "then" }, { source: "ok?", target: "no", branch: "else" },
+      { source: "ok?", target: "a", branch: "else", back: true }, { source: "end", target: "out", bend: { x: 1, y: 1 } },
       { source: "side", target: "c" }, { source: "no", target: "end" }, { source: "yes", target: "end" },
     ],
   };
@@ -148,7 +148,7 @@ test("stackVertically runs a sequence straight down and sends extra lines to the
 
 test("context nodes are guidance: out of the order, named on the steps they point at", () => {
   const dag: Dag = {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "rule", kind: "context", title: "코딩 규칙", prompt: "요청하지 않은 추상화는 넣지 않는다.", x: 0, y: 0 },
       { id: "a", title: "구현", prompt: "구현한다", x: 0, y: 0 },
@@ -166,7 +166,7 @@ test("context nodes are guidance: out of the order, named on the steps they poin
 
 test("a node's colour is saved, and painted on a plain task through its style", () => {
   const dag: Dag = {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "a", title: "A", prompt: "", x: 0, y: 0, color: "#ffe08a" },
       { id: "c", kind: "condition", title: "C", prompt: "", x: 0, y: 0, color: "#c4e0ff" },
@@ -180,8 +180,8 @@ test("a node's colour is saved, and painted on a plain task through its style", 
 
 test("a step just added inside a sub DAG is not wired to the outside until it is connected", () => {
   const step = (id: string) => ({ id, title: id, prompt: "", x: 0, y: 0 });
-  const parent: Dag = { version: 1, nodes: [step("before"), { ...step("g"), kind: "subdag" }], edges: [{ source: "before", target: "g" }] };
-  const inner: Dag = { version: 1, nodes: [step("a"), step("b"), step("new")], edges: [{ source: "a", target: "b" }] };
+  const parent: Dag = { version: 2, nodes: [step("before"), { ...step("g"), kind: "subdag" }], edges: [{ source: "before", target: "g" }] };
+  const inner: Dag = { version: 2, nodes: [step("a"), step("b"), step("new")], edges: [{ source: "a", target: "b" }] };
   expect(boundary(parent, "g", inner).edges.map((edge) => edge.id)).toEqual(["ghost:in->a", "b->ghost:out"]);
   // with nothing connected yet, every step is a way in and out
   expect(boundary(parent, "g", { ...inner, edges: [] }).edges).toHaveLength(6);

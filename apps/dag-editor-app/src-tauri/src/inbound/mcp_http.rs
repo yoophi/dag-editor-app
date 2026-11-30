@@ -29,7 +29,7 @@ fn tools() -> Value {
             "description": "Replace the whole DAG shown in the DAG Editor desktop app; the canvas updates immediately and the user can keep editing it. \
     To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
     A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
-    A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
+    A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"then\" or \"else\". \
     The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
     `blocks` are optional coloured rectangles drawn behind nodes to group them visually; they do not affect the order. \
     Lay nodes out left to right: about 240 apart on x, about 120 apart on y for parallel nodes. Write titles and prompts in the user's language.",
@@ -80,7 +80,7 @@ fn tools() -> Value {
                             "properties": {
                                 "source": { "type": "string", "description": "Id of the node that must finish first." },
                                 "target": { "type": "string" },
-                                "branch": { "enum": ["yes", "no"], "description": "Required when source is a condition, forbidden otherwise." },
+                                "branch": { "enum": ["then", "else"], "description": "The condition's exit: `then` when it holds, `else` when it does not. Required when source is a condition, forbidden otherwise." },
                                 "back": { "type": "boolean", "description": "True for a condition branch that loops back to an earlier node." },
                                 "shape": { "enum": ["curve", "straight", "step"], "description": "How the line is drawn; `step` turns at right angles. Defaults to curve." },
                                 "bend": {
@@ -208,7 +208,7 @@ mod tests {
         );
         assert_eq!(
             read(&live),
-            json!({ "dag": { "version": 1, "nodes": [], "edges": [] }, "prompt": "" })
+            json!({ "dag": { "version": 2, "nodes": [], "edges": [] }, "prompt": "" })
         );
 
         let loop_dag = json!({
@@ -218,7 +218,7 @@ mod tests {
             ],
             "edges": [
                 { "source": "do", "target": "ok", "shape": "step" },
-                { "source": "ok", "target": "do", "branch": "no", "back": true }
+                { "source": "ok", "target": "do", "branch": "else", "back": true }
             ]
         });
         assert_eq!(tool(&live, "set_dag", loop_dag.clone())["isError"], false);

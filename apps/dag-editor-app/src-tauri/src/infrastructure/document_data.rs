@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Deserialize, Serialize)]
 pub struct DocumentData {
     // left out by agents and by nested sub DAGs; the domain still rejects any other number
-    #[serde(default = "one")]
+    #[serde(default = "current")]
     version: u8,
     nodes: Vec<NodeData>,
     edges: Vec<EdgeData>,
@@ -35,15 +35,18 @@ enum KindData {
     Context,
 }
 
-fn one() -> u8 {
-    1
+fn current() -> u8 {
+    2
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(remote = "Branch", rename_all = "lowercase")]
 enum BranchData {
-    Yes,
-    No,
+    // version 1 wrote these as yes and no, which YAML 1.1 tools read as booleans
+    #[serde(alias = "yes")]
+    Then,
+    #[serde(alias = "no")]
+    Else,
 }
 
 // serde's `remote` cannot reach inside Option, so the optional branch goes through this wrapper.
@@ -113,7 +116,12 @@ struct PointData {
 impl From<DocumentData> for Dag {
     fn from(data: DocumentData) -> Self {
         Self {
-            version: data.version,
+            // a version 1 document differs only in its branch names, which the aliases above already read
+            version: if data.version == 1 {
+                current()
+            } else {
+                data.version
+            },
             nodes: data
                 .nodes
                 .into_iter()

@@ -8,8 +8,9 @@ type Point = { x: number; y: number };
 export type EdgeShape = "straight" | "step";
 export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape }, "bend">;
 
-export type Branch = "yes" | "no";
-export const branchLabels: Record<Branch, string> = { yes: "참", no: "거짓" };
+/** The two exits of a condition. (Version 1 called them yes and no, which YAML 1.1 tools read as booleans.) */
+export type Branch = "then" | "else";
+export const branchLabels: Record<Branch, string> = { then: "참", else: "거짓" };
 
 export type Kind = "task" | "condition" | "subdag" | "context";
 /**
@@ -22,7 +23,7 @@ type Link = { source: string; target: string; branch?: Branch; back?: boolean; b
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
 /** A `locked` block holds the nodes on it: they move with it and cannot be picked one by one. */
 type Block = { id: string; title: string; color: string; x: number; y: number; width: number; height: number; locked?: boolean };
-export type Dag = { version: 1; nodes: Step[]; edges: Link[]; blocks?: Block[] };
+export type Dag = { version: 2; nodes: Step[]; edges: Link[]; blocks?: Block[] };
 
 export const maxNodes = 1_000;
 export const maxTitleLength = 160;
@@ -39,7 +40,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     locked: node.data.locked || undefined,
   }));
   return {
-    version: 1,
+    version: 2,
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
       id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" ? node.type : undefined,
@@ -157,7 +158,7 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
     const fresh = forward
       .filter((edge) => edge.source === id && !column.has(edge.target))
       // a condition's 거짓 leaves from its bottom corner, so that is the line that keeps the column
-      .sort((a, b) => Number(a.branch === "yes") - Number(b.branch === "yes"));
+      .sort((a, b) => Number(a.branch === "then") - Number(b.branch === "then"));
     // give every line out of this step its column before going deeper, so the nearest branch gets the nearest column
     fresh.forEach((edge, index) => {
       column.set(edge.target, index === 0 ? column.get(id)! : columns++);
@@ -309,7 +310,7 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
     nodes: [...dag.nodes.filter((node) => !ids.has(node.id)), {
       id, kind: "subdag", title: "서브 DAG", prompt: "", x, y,
       dag: {
-        version: 1,
+        version: 2,
         nodes: inner.map((node) => ({ ...node, x: node.x - x, y: node.y - y })),
         edges: dag.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
       },
@@ -382,7 +383,7 @@ export function expand(dag: Dag, id: string): Dag {
       ...dag.edges.flatMap((edge): Link[] =>
         edge.target === id ? firsts.map((node) => ({ ...edge, target: rename(node.id) }))
         // a condition must name the exit its line leaves by
-        : edge.source === id ? lasts.map((node) => ({ ...edge, source: rename(node.id), branch: node.kind === "condition" ? "yes" : undefined }))
+        : edge.source === id ? lasts.map((node) => ({ ...edge, source: rename(node.id), branch: node.kind === "condition" ? "then" : undefined }))
         : [edge]),
       ...group.dag.edges.map((edge) => ({ ...edge, source: rename(edge.source), target: rename(edge.target) })),
     ],
@@ -391,7 +392,7 @@ export function expand(dag: Dag, id: string): Dag {
 
 export const templates: Record<string, Dag> = {
   "기능 구현 (병렬 합류)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "analyze", title: "요구사항 분석", prompt: "요청과 관련 코드를 읽고 변경이 닿아야 할 곳(호출부, 테스트, 설정)을 목록으로 정리한다.", x: 0, y: 80 },
       { id: "design", title: "설계", prompt: "기존 구조와 컨벤션을 따르는 가장 작은 변경안을 정한다.", x: 240, y: 80 },
@@ -410,7 +411,7 @@ export const templates: Record<string, Dag> = {
     ],
   },
   "버그 수정 (조건 분기)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "reproduce", title: "재현", prompt: "버그를 재현하는 가장 작은 절차나 실패하는 테스트를 만든다.", x: 0, y: 28 },
       { id: "reproduced", kind: "condition", title: "재현되는가?", prompt: "보고된 증상이 같은 조건에서 다시 나타나는지 판단한다.", x: 240, y: 0 },
@@ -421,14 +422,14 @@ export const templates: Record<string, Dag> = {
     ],
     edges: [
       { source: "reproduce", target: "reproduced" },
-      { source: "reproduced", target: "diagnose", branch: "yes" },
-      { source: "reproduced", target: "ask", branch: "no" },
+      { source: "reproduced", target: "diagnose", branch: "then" },
+      { source: "reproduced", target: "ask", branch: "else" },
       { source: "diagnose", target: "fix" },
       { source: "fix", target: "regress" },
     ],
   },
   "구현-검증 반복 (루프)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "plan", title: "변경 계획", prompt: "요청을 읽고 바꿀 파일과 검증 방법을 정한다.", x: 0, y: 28 },
       { id: "implement", title: "구현·수정", prompt: "계획대로 구현한다. 되돌아온 경우에는 직전 실패의 원인만 고친다.", x: 240, y: 28 },
@@ -440,12 +441,12 @@ export const templates: Record<string, Dag> = {
       { source: "plan", target: "implement" },
       { source: "implement", target: "run" },
       { source: "run", target: "passed" },
-      { source: "passed", target: "report", branch: "yes" },
-      { source: "passed", target: "implement", branch: "no", back: true },
+      { source: "passed", target: "report", branch: "then" },
+      { source: "passed", target: "implement", branch: "else", back: true },
     ],
   },
   "병렬 조사 후 종합 (팬아웃)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "question", title: "질문 정의", prompt: "답해야 할 질문과 답의 형태를 한 문단으로 정리한다.", x: 0, y: 120 },
       { id: "code", title: "코드 조사", prompt: "관련 모듈과 호출 흐름을 읽고 근거가 되는 파일과 줄을 모은다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.", x: 260, y: 0 },
@@ -465,7 +466,7 @@ export const templates: Record<string, Dag> = {
     ],
   },
   "코드 리뷰 (중첩 조건)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "read", title: "변경 파악", prompt: "diff와 관련 이슈를 읽고 변경의 의도를 한 문장으로 적는다.", x: 0, y: 28 },
       { id: "tested", kind: "condition", title: "테스트가 있는가?", prompt: "바뀐 로직을 검증하는 테스트가 함께 들어왔는지 판단한다.", x: 240, y: 0 },
@@ -477,17 +478,17 @@ export const templates: Record<string, Dag> = {
     ],
     edges: [
       { source: "read", target: "tested" },
-      { source: "tested", target: "risky", branch: "yes" },
-      { source: "tested", target: "request", branch: "no" },
-      { source: "risky", target: "deep", branch: "yes" },
-      { source: "risky", target: "quick", branch: "no" },
+      { source: "tested", target: "risky", branch: "then" },
+      { source: "tested", target: "request", branch: "else" },
+      { source: "risky", target: "deep", branch: "then" },
+      { source: "risky", target: "quick", branch: "else" },
       { source: "deep", target: "summary" },
       { source: "quick", target: "summary" },
       { source: "request", target: "summary" },
     ],
   },
   "리팩터링 (직렬)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "pin", title: "현재 동작 고정", prompt: "바꾸려는 코드의 현재 동작을 테스트로 고정한다.", x: 0, y: 0 },
       { id: "reshape", title: "구조 변경", prompt: "동작을 바꾸지 않고 구조만 바꾼다. 한 번에 한 가지씩 옮긴다.", x: 240, y: 0 },
@@ -501,7 +502,7 @@ export const templates: Record<string, Dag> = {
     ],
   },
   "Ralph 루프": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "load", title: "계획·진행 기록 읽기", prompt: "작업 목록(PRD)과 진행 기록 파일을 읽는다. 이전 반복의 기억에 기대지 않고 파일에 적힌 상태만 믿는다.", x: 0, y: 240 },
       { id: "pick", title: "다음 작업 하나 선택", prompt: "완료되지 않은 작업 중 우선순위가 가장 높은 것 하나만 고른다. 한 반복에서 여러 작업을 묶지 않는다.", x: 240, y: 240 },
@@ -517,15 +518,15 @@ export const templates: Record<string, Dag> = {
       { source: "pick", target: "implement" },
       { source: "implement", target: "verify" },
       { source: "verify", target: "passed" },
-      { source: "passed", target: "commit", branch: "yes" },
-      { source: "passed", target: "implement", branch: "no", back: true },
+      { source: "passed", target: "commit", branch: "then" },
+      { source: "passed", target: "implement", branch: "else", back: true },
       { source: "commit", target: "done" },
-      { source: "done", target: "finish", branch: "yes" },
-      { source: "done", target: "load", branch: "no", back: true },
+      { source: "done", target: "finish", branch: "then" },
+      { source: "done", target: "load", branch: "else", back: true },
     ],
   },
   "작업: 직각 연결선 (구현→커밋)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "scope", title: "범위 파악", prompt: "목표: 노드와 노드를 잇는 연결선을 90도로 꺾이는 직선으로도 그릴 수 있게 한다.\n코드를 읽고 변경이 닿는 곳을 목록으로 만든다: `src/entities/dag/model/document.ts`(문서 모델과 변환), `src/entities/dag/ui/bend-edge.tsx`(선 그리기), `src-tauri/src/domain`과 `infrastructure/document_data.rs`(검증과 저장 형식), `inbound/mcp_http.rs`(`set_dag` 스키마), 테스트, 템플릿.", x: 0, y: 28 },
       { id: "design", title: "가장 작은 변경안", prompt: "React Flow의 `getSmoothStepPath`처럼 이미 있는 기능을 먼저 쓴다. 곡선과 직각을 고르는 값을 선마다 둘지 문서 전체에 둘지 정한다. 끌어서 옮긴 위치(`bend`)와 반복 분기 표시가 직각 선에서도 유지되는지 확인한다. 요청하지 않은 옵션이나 추상화는 넣지 않는다.", x: 240, y: 28 },
@@ -545,14 +546,14 @@ export const templates: Record<string, Dag> = {
       { source: "ui", target: "tests" },
       { source: "tests", target: "verify" },
       { source: "verify", target: "passed" },
-      { source: "passed", target: "run", branch: "yes" },
-      { source: "passed", target: "model", branch: "no", back: true },
+      { source: "passed", target: "run", branch: "then" },
+      { source: "passed", target: "model", branch: "else", back: true },
       { source: "run", target: "commit" },
       { source: "commit", target: "report" },
     ],
   },
   "PR 생성 후 머지 (머지 조건)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "branch", title: "브랜치·커밋", prompt: "`main`에서 작업 브랜치를 만들고 현재 작업을 커밋한다. 작업 단위 하나에 커밋 하나, 제목은 영어 Conventional Commits로 쓴다. 검증(`pnpm check-types`, `pnpm test`, `pnpm build`)이 통과한 상태에서만 커밋한다.", x: 0, y: 28 },
       { id: "push", title: "푸시", prompt: "작업 브랜치를 원격에 올린다. 되돌아온 경우에는 머지를 막은 원인(실패한 검사, 충돌, 리뷰 지적)만 고쳐 커밋한 뒤 다시 올린다.", x: 240, y: 28 },
@@ -567,13 +568,13 @@ export const templates: Record<string, Dag> = {
       { source: "push", target: "pr" },
       { source: "pr", target: "checks" },
       { source: "checks", target: "mergeable" },
-      { source: "mergeable", target: "merge", branch: "yes" },
-      { source: "mergeable", target: "push", branch: "no", back: true, shape: "step" },
+      { source: "mergeable", target: "merge", branch: "then" },
+      { source: "mergeable", target: "push", branch: "else", back: true, shape: "step" },
       { source: "merge", target: "wrap" },
     ],
   },
   "Spec Driven Development (Spec Kit)": {
-    version: 1,
+    version: 2,
     nodes: [
       { id: "constitution", kind: "context", title: "헌법 (/speckit.constitution)", prompt: "`.specify/memory/constitution.md`의 원칙을 모든 단계가 따른다. 원칙이 없거나 바꿔야 하면 `/speckit.constitution`으로 먼저 정한다. 원칙과 어긋나는 결정은 그 자체로 치명적 문제다.", x: 0, y: -150 },
       { id: "specify", title: "/speckit.specify 명세", prompt: "기능 설명으로 기능 브랜치(`NNN-짧은-이름`)와 `specs/NNN-짧은-이름/spec.md`를 만든다. 우선순위가 붙은 사용자 스토리(P1, P2…)와 수용 시나리오, 기능 요구사항(FR-001…), 측정할 수 있는 성공 기준을 적는다. 무엇을 왜 만드는지만 쓰고 기술 선택은 쓰지 않는다. 정할 수 없는 것은 `[NEEDS CLARIFICATION]`으로 표시하되 3개를 넘기지 않는다.", x: 0, y: 32 },
@@ -596,22 +597,22 @@ export const templates: Record<string, Dag> = {
       { source: "constitution", target: "analyze" },
       { source: "specify", target: "clarify" },
       { source: "clarify", target: "spec-gate" },
-      { source: "spec-gate", target: "plan", branch: "yes" },
-      { source: "spec-gate", target: "specify", branch: "no", back: true, shape: "step" },
+      { source: "spec-gate", target: "plan", branch: "then" },
+      { source: "spec-gate", target: "specify", branch: "else", back: true, shape: "step" },
       { source: "plan", target: "plan-gate" },
-      { source: "plan-gate", target: "tasks", branch: "yes" },
-      { source: "plan-gate", target: "plan", branch: "no", back: true, shape: "step" },
+      { source: "plan-gate", target: "tasks", branch: "then" },
+      { source: "plan-gate", target: "plan", branch: "else", back: true, shape: "step" },
       { source: "tasks", target: "analyze" },
       { source: "tasks", target: "checklist" },
       { source: "analyze", target: "analysis-gate" },
-      { source: "analysis-gate", target: "implement", branch: "yes" },
-      { source: "analysis-gate", target: "plan", branch: "no", back: true, shape: "step", bend: { x: 0, y: 150 } },
+      { source: "analysis-gate", target: "implement", branch: "then" },
+      { source: "analysis-gate", target: "plan", branch: "else", back: true, shape: "step", bend: { x: 0, y: 150 } },
       { source: "checklist", target: "implement" },
       { source: "implement", target: "converge" },
       { source: "converge", target: "done-gate" },
-      { source: "done-gate", target: "report", branch: "yes" },
-      { source: "done-gate", target: "implement", branch: "no", back: true, shape: "step" },
+      { source: "done-gate", target: "report", branch: "then" },
+      { source: "done-gate", target: "implement", branch: "else", back: true, shape: "step" },
     ],
   },
-  "빈 문서": { version: 1, nodes: [], edges: [] },
+  "빈 문서": { version: 2, nodes: [], edges: [] },
 };

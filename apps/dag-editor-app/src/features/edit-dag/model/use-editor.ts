@@ -253,7 +253,7 @@ export function useEditor() {
       const width = Math.max(...boxes.map((box) => box.x + box.width)) + 24 - x;
       const height = Math.max(...boxes.map((box) => box.y + box.height)) + 24 - y;
       const block = fromDag({
-        version: 1, nodes: [], edges: [],
+        version: 2, nodes: [], edges: [],
         blocks: [{ id: crypto.randomUUID(), title: "그룹", color: defaultBlockColor, x, y, width, height }],
       }).nodes[0];
       // first in the list so it is drawn underneath everything else
@@ -270,9 +270,9 @@ export function useEditor() {
         // a context note is not a step, so nothing leads into it
         .filter((edge) => edge.target !== id || kind !== "context")
         .map((edge) => edge.source !== id ? edge : fromDag({
-          version: 1,
+          version: 2,
           nodes: [],
-          edges: [{ ...toDag([], [edge]).edges[0], branch: kind === "condition" ? (edge.sourceHandle as Branch | null) ?? "yes" : undefined }],
+          edges: [{ ...toDag([], [edge]).edges[0], branch: kind === "condition" ? (edge.sourceHandle as Branch | null) ?? "then" : undefined }],
         }).edges[0]));
     },
     /** Reshapes one line, or the whole selection when that line is part of it. */
@@ -318,7 +318,7 @@ export function useEditor() {
       !edges.some((edge) => edge.source === source && edge.target === target) &&
       (!!sourceHandle || !createsCycle(forward, source, target)),
     connect: ({ source, target, sourceHandle }: Connection) => setEdges((current) => addEdge(fromDag({
-      version: 1,
+      version: 2,
       nodes: [],
       // a new line takes the shape the others share
       edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
@@ -329,7 +329,7 @@ export function useEditor() {
       const position = flow.screenToFlowPosition({ x: window.innerWidth / 2 - 200 + offset, y: window.innerHeight / 2 + offset });
       setNodes((current) => [
         ...current.map((node) => ({ ...node, selected: false })),
-        { ...fromDag({ version: 1, nodes: [{ id: crypto.randomUUID(), kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
+        { ...fromDag({ version: 2, nodes: [{ id: crypto.randomUUID(), kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
       ]);
     },
     removeSelected: () => void flow.deleteElements({

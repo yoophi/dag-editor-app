@@ -11,10 +11,10 @@ export function ConditionNode({ data, selected }: NodeProps<DagNode>) {
       </svg>
       <span className="condition-node-title">{data.label}</span>
       <Handle type="target" position={Position.Left} />
-      <Handle type="source" id="yes" position={Position.Right} />
-      <Handle type="source" id="no" position={Position.Bottom} />
-      <span className="condition-node-branch" data-branch="yes">{branchLabels.yes}</span>
-      <span className="condition-node-branch" data-branch="no">{branchLabels.no}</span>
+      <Handle type="source" id="then" position={Position.Right} />
+      <Handle type="source" id="else" position={Position.Bottom} />
+      <span className="condition-node-branch" data-branch="then">{branchLabels.then}</span>
+      <span className="condition-node-branch" data-branch="else">{branchLabels.else}</span>
     </div>
   );
 }
