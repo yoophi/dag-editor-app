@@ -27,15 +27,14 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
   let ends = { ...props };
   // a task above the next one, which is not off to its right, is joined bottom to top: a sequence reads as one
   // vertical line, and a branch coming back from the next column drops in from above
-  if (from && to && !props.sourceHandleId) {
+  // a condition's exit keeps its own corner, but a line leaving its bottom also arrives from above
+  if (from && to && (!props.sourceHandleId || props.sourcePosition === Position.Bottom)) {
     const [above, below] = [from.internals.positionAbsolute, to.internals.positionAbsolute];
     const [fromX, toX] = [above.x + (from.measured.width ?? 0) / 2, below.x + (to.measured.width ?? 0) / 2];
     const bottom = above.y + (from.measured.height ?? 0);
     if (below.y > bottom && below.x < above.x + (from.measured.width ?? 0)) {
-      ends = {
-        ...props, sourceX: fromX, sourceY: bottom, sourcePosition: Position.Bottom,
-        targetX: toX, targetY: below.y, targetPosition: Position.Top,
-      };
+      ends = { ...props, targetX: toX, targetY: below.y, targetPosition: Position.Top };
+      if (!props.sourceHandleId) ends = { ...ends, sourceX: fromX, sourceY: bottom, sourcePosition: Position.Bottom };
     }
   }
   const { sourceX, sourceY, targetX, targetY } = ends;

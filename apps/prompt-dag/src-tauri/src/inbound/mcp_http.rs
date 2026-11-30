@@ -49,6 +49,7 @@ fn tools() -> Value {
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
                                 "color": { "type": "string", "description": "The node's own background, #rrggbb. Omit for the default." },
+                                "thenDown": { "type": "boolean", "description": "condition only: true when the nodes are stacked top to bottom, so `then` leaves at the bottom and `else` on the right. Keep it as read." },
                                 "x": { "type": "number" },
                                 "y": { "type": "number" }
                             }

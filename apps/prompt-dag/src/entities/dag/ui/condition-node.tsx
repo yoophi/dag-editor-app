@@ -1,9 +1,17 @@
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Handle, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
+import { useEffect } from "react";
 import { branchLabels, type DagNode } from "../model/document";
 import "./condition-node.css";
 
-/** A decision diamond: one way in, a 참 exit on the right and a 거짓 exit at the bottom. */
-export function ConditionNode({ data, selected }: NodeProps<DagNode>) {
+/**
+ * A decision diamond with one way in and two exits. Laid out left to right, 참 leaves on the right and 거짓 at the
+ * bottom; in a vertical stack (`thenDown`) the two swap, so the main flow keeps running down the column.
+ */
+export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
+  const [right, bottom] = data.thenDown ? (["else", "then"] as const) : (["then", "else"] as const);
+  // React Flow only notices a handle that moved when told to look again
+  const refresh = useUpdateNodeInternals();
+  useEffect(() => refresh(id), [id, data.thenDown, refresh]);
   return (
     <div className="condition-node" data-selected={selected}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -11,10 +19,10 @@ export function ConditionNode({ data, selected }: NodeProps<DagNode>) {
       </svg>
       <span className="condition-node-title">{data.label}</span>
       <Handle type="target" position={Position.Left} />
-      <Handle type="source" id="then" position={Position.Right} />
-      <Handle type="source" id="else" position={Position.Bottom} />
-      <span className="condition-node-branch" data-branch="then">{branchLabels.then}</span>
-      <span className="condition-node-branch" data-branch="else">{branchLabels.else}</span>
+      <Handle type="source" id={right} position={Position.Right} />
+      <Handle type="source" id={bottom} position={Position.Bottom} />
+      <span className="condition-node-branch" data-side="right">{branchLabels[right]}</span>
+      <span className="condition-node-branch" data-side="bottom">{branchLabels[bottom]}</span>
     </div>
   );
 }

@@ -58,6 +58,8 @@ pub struct Node {
     pub dag: Option<Dag>,
     /// The node's own background, `#rrggbb`.
     pub color: Option<String>,
+    /// A condition turned for a vertical stack: then leaves at the bottom, else on the right.
+    pub then_down: bool,
 }
 
 #[derive(Debug, PartialEq)]

@@ -137,8 +137,15 @@ test("stackVertically runs a sequence straight down and sends extra lines to the
   expect([at.a, at.b, at.c]).toEqual([[42, 7], [42, 137], [42, 267]]);
   // the second line out of b starts a column to the right, level with b
   expect(at.side).toEqual([322, 137]);
-  // the condition is centred on the same column; 거짓 keeps going down, 참 goes right, level with the condition
-  expect([at["ok?"], at.no, at.yes]).toEqual([[22, 397], [42, 527], [602, 397]]);
+  // the condition is centred on the same column and turned: 참 keeps going down, 거짓 goes right, level with it
+  expect([at["ok?"], at.yes, at.no]).toEqual([[22, 397], [42, 527], [602, 397]]);
+  expect(stacked.nodes.filter((node) => node.thenDown).map((node) => node.id)).toEqual(["ok?"]);
+  // a context node pointing into the stack is set beside it instead of dragging steps out of their column
+  const guided: Dag = { ...dag, nodes: [{ ...step("rule"), kind: "context" }, ...dag.nodes], edges: [...dag.edges, { source: "rule", target: "c" }] };
+  const withGuide = stackVertically(guided, new Set([...chosen, "rule"])) as Dag;
+  expect(withGuide.nodes.find((node) => node.id === "c")!.x).toBe(42);
+  expect(withGuide.nodes.find((node) => node.id === "rule")!.y).toBe(7);
+  expect(toDag(fromDag(stacked).nodes, fromDag(stacked).edges)).toEqual(stacked);
   // the two branches meet again one row below the lower of them
   expect(at.end).toEqual([42, 657]);
   // what was not chosen stays put, and so does the line that reaches it

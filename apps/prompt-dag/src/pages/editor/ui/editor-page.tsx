@@ -327,6 +327,16 @@ export function EditorPage() {
                     </select>
                   </label>
                 )}
+                {editor.selected.type === "condition" && (
+                  <label className="editor-check">
+                    <input
+                      type="checkbox"
+                      checked={!!editor.selected.data.thenDown}
+                      onChange={(event) => editor.updateSelected({ thenDown: event.target.checked || undefined })}
+                    />
+                    세로 흐름: 참을 아래로, 거짓을 옆으로
+                  </label>
+                )}
                 <div className="editor-row">
                   <label>
                     배경색
