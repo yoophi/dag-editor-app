@@ -125,13 +125,13 @@ nodes:
       계획대로 구현한다.
       되돌아온 경우에는 직전 실패의 원인만 고친다.
     x: 0
-    y: 28
+    "y": 28
   - id: passed
     kind: condition
     title: 모두 통과?
     prompt: 실패가 하나도 없는지 판단한다.
     x: 240
-    y: 0
+    "y": 0
 edges:
   - source: implement
     target: passed
@@ -143,6 +143,7 @@ edges:
     shape: step
 ```
 
+- 좌표 키는 `"y"`처럼 따옴표를 쳐서 저장한다. YAML 1.1 명세가 따옴표 없는 `y`를 불리언으로 정의하기 때문이다(PyYAML은 그렇게 읽지 않지만 명세를 그대로 따르는 도구는 그럴 수 있다). 따옴표 없이 쓴 파일도 이 앱은 그대로 연다.
 - 노드의 `kind`는 `task`(기본), `condition`, `subdag`(중첩 `dag`를 가진다), `context`다.
 - 조건에서 나가는 선에는 `branch`(`then` 또는 `else`)가 있어야 한다. `back: true`는 앞 단계로 돌아가는 반복 분기이고, 그 밖의 순환은 거부된다. `maxLoops`로 반복 횟수 상한(1~100)을 둘 수 있고, 프롬프트에 '최대 N회'로 적힌다.
 - 버전 1 파일(분기 값이 `yes`/`no`)도 그대로 열리고, 저장하면 버전 2가 된다.
