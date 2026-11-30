@@ -4,7 +4,7 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, Square, SquareDashed, StickyNote, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -62,6 +62,9 @@ export function EditorPage() {
     const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, select") !== null;
     switch (event.key.toLowerCase()) {
       case "a": if (!typing) { event.preventDefault(); editor.selectAll(true); } break;
+      // in a text field Cmd+Z keeps undoing the typing
+      case "z": if (!typing) { event.preventDefault(); if (event.shiftKey) editor.redo(); else editor.undo(); } break;
+      case "y": if (!typing) { event.preventDefault(); editor.redo(); } break;
       case "o": event.preventDefault(); editor.open(); break;
       case "s": event.preventDefault(); editor.save(); break;
     }
@@ -105,6 +108,9 @@ export function EditorPage() {
           </select>
           <button type="button" disabled={editor.pending} onClick={editor.open}><FolderOpen size={16} /> 열기</button>
           <button type="button" disabled={editor.pending} onClick={editor.save}><Save size={16} /> 저장</button>
+          <span className="editor-divider" />
+          <button type="button" disabled={!editor.canUndo} aria-label="실행 취소" title="실행 취소 (Cmd+Z)" onClick={editor.undo}><Undo2 size={16} /></button>
+          <button type="button" disabled={!editor.canRedo} aria-label="다시 실행" title="다시 실행 (Shift+Cmd+Z)" onClick={editor.redo}><Redo2 size={16} /></button>
           <span className="editor-divider" />
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode()}><Plus size={16} /> 작업 추가</button>
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("condition")}><GitFork size={16} /> 조건 추가</button>
