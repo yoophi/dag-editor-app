@@ -103,3 +103,9 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor .editor-menu button { border: 0; background: transparent; justify-content: flex-start; }
 .editor .editor-menu button[aria-checked="true"] { color: #fff8e8; background: #3a4f3e; }
 .editor .editor-menu .editor-menu-cut { margin-top: 4px; border-top: 1px solid #e6e2d4; border-radius: 0 0 6px 6px; color: #9f4839; }
+
+/* selection: a thick blue dashed outline no node colour can be mistaken for */
+.editor .react-flow__node.selected { outline: 3px dashed #2563eb; outline-offset: 3px; border-radius: 6px; }
+.editor .react-flow__node-condition.selected { outline: none; }
+.editor .react-flow__edge.selected .react-flow__edge-path { stroke: #2563eb; stroke-width: 2.5; }
+.editor .react-flow__selection, .editor .react-flow__nodesselection-rect { border: 1.5px dashed #2563eb; background: rgb(37 99 235 / .08); }
