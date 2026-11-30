@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "PromptDAG", "width": 1320, "height": 840, "minWidth": 900, "minHeight": 560 }
+      { "create": false, "title": "PromptDAG", "width": 1320, "height": 840, "minWidth": 900, "minHeight": 560 }
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
