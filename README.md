@@ -1,0 +1,122 @@
+# DAG Editor
+
+에이전틱 코딩 프롬프트를 DAG로 그리고 고친 뒤, 실행용 프롬프트로 내보내는 데스크톱 앱이다. Tauri 2와 React Flow로 만들었다.
+
+작업과 조건을 노드로 놓고 선으로 의존 관계를 이으면, 앱이 순서를 계산해 번호가 붙은 실행 프롬프트를 만든다. 코딩 에이전트는 MCP로 같은 DAG를 읽고 바꿀 수 있다.
+
+```mermaid
+flowchart LR
+  U[사용자] -- "편집" --> C[React Flow 캔버스]
+  C -- "편집할 때마다" --> L[LiveDag]
+  A[코딩 에이전트] -- "MCP get_dag / set_dag" --> L
+  L -- "에이전트가 바꾸면" --> C
+  C --> P[실행 프롬프트]
+  C -- "저장 · 열기" --> F[(.dag.yaml)]
+```
+
+## 실행
+
+Node.js 22.12 이상, pnpm 9.10, Rust와 운영체제에 맞는 Tauri 빌드 환경이 필요하다.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+## 조작
+
+| 하려는 일 | 방법 |
+|---|---|
+| 노드 추가 | 머리글의 `작업 추가`, `조건 추가`, `컨텍스트 추가` |
+| 연결 | 노드 오른쪽 점에서 다른 노드로 끌기. 조건은 오른쪽이 `참`, 아래가 `거짓` |
+| 반복 | 조건의 출구를 앞쪽 노드에 잇기. 점선 `반복` 분기가 된다 |
+| 여러 개 선택 | 빈 곳에서 끌기, Cmd/Ctrl+클릭, Cmd/Ctrl+A. Esc로 해제 |
+| 화면 이동 | 스크롤(트랙패드 두 손가락), 가운데 버튼 끌기, Space + 끌기 |
+| 노드 유형 바꾸기 | 노드 우클릭, 또는 인스펙터의 `유형` |
+| 선 모양 · 끊기 | 선 우클릭: 곡선, 직선, 직각, 연결 끊기 |
+| 선 옮기기 | 선에 마우스를 올리면 나오는 손잡이 끌기. 더블클릭하면 원래대로 |
+| 정렬 · 간격 | 캔버스 왼쪽 위 도구 모음. `스택으로 정리`는 선택한 노드를 세로로 쌓는다 |
+| 묶기 | `배경 만들기`(색 블록, 잠그면 함께 이동), `서브 DAG로 묶기`(더블클릭해 안에서 편집) |
+| 실행 취소 | Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z |
+| 저장 · 열기 | Cmd/Ctrl+S, Cmd/Ctrl+O |
+
+서브 DAG와 스택은 입력과 출력이 하나씩일 때만 만들 수 있다. 조건에 맞지 않으면 이유가 토스트로 나온다.
+
+오른쪽 사이드바는 선택한 노드를 고치는 `인스펙터` 탭과 `실행 프롬프트` 탭으로 나뉜다.
+
+## 노드 종류
+
+| 종류 | 모양 | 프롬프트에서 |
+|---|---|---|
+| 작업 | 사각형 | 번호가 붙은 단계 |
+| 조건 | 마름모 | 단계 + `참이면 N번`, `거짓이면 M번` 안내 |
+| 서브 DAG | 아이콘이 있는 상자 | 한 단계 + 안쪽 단계(`3.1`, `3.2`) |
+| 컨텍스트 | 메모 | 단계가 아니다. 맨 위에 가이드로 실리고, 선으로 가리킨 단계에 `참고 컨텍스트`로 적힌다 |
+
+서로 의존하지 않는 단계에는 `병렬 진행 가능`이 붙는다. 연결을 끊으면 순서대로 하던 작업이 병렬이 된다.
+
+## 에이전트 연결 (MCP)
+
+앱이 켜져 있는 동안 `127.0.0.1:7438`에서 MCP 서버가 돈다. 저장소에는 `.mcp.json`이 들어 있고, 다른 프로젝트에서는 아래처럼 연결한다.
+
+```sh
+claude mcp add --transport http dag-editor http://127.0.0.1:7438/mcp
+```
+
+| 도구 | 하는 일 |
+|---|---|
+| `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다 |
+| `set_dag` | DAG 전체를 바꾼다. 캔버스에 바로 반영되고 사용자는 Cmd+Z로 되돌릴 수 있다 |
+
+브라우저 페이지가 쓰지 못하도록 `Origin` 헤더가 붙은 요청은 거부한다.
+
+## 문서 형식
+
+기본은 YAML(`.dag.yaml`)이고, 파일 이름이 `.json`이면 같은 구조를 JSON으로 읽고 쓴다.
+
+```yaml
+version: 1
+nodes:
+  - id: implement
+    title: 구현
+    prompt: |-
+      계획대로 구현한다.
+      되돌아온 경우에는 직전 실패의 원인만 고친다.
+    x: 0
+    y: 28
+  - id: passed
+    kind: condition
+    title: 모두 통과?
+    prompt: 실패가 하나도 없는지 판단한다.
+    x: 240
+    y: 0
+edges:
+  - source: implement
+    target: passed
+  - source: passed
+    target: implement
+    branch: no
+    back: true
+    shape: step
+```
+
+- 노드의 `kind`는 `task`(기본), `condition`, `subdag`(중첩 `dag`를 가진다), `context`다.
+- 조건에서 나가는 선에는 `branch`가 있어야 한다. `back: true`는 앞 단계로 돌아가는 반복 분기이고, 그 밖의 순환은 거부된다.
+- `shape`(`curve`, `straight`, `step`), `bend`, 노드의 `color`, 배경 `blocks`는 모양만 정하고 순서에는 영향이 없다.
+
+## 구조
+
+프런트엔드는 Feature-Sliced Design, 백엔드는 헥사고날 구조를 따른다.
+
+- `apps/dag-editor-app/src`: `app` → `pages/editor` → `features/edit-dag` → `entities/dag`(문서 모델, 프롬프트 합성, 노드·선 컴포넌트)
+- `apps/dag-editor-app/src-tauri/src`: `domain`(검증) · `application`(유스케이스와 포트) · `inbound`(Tauri 커맨드, MCP) · `infrastructure`(파일 저장, 웹뷰 알림)
+
+## 검증
+
+```sh
+pnpm check-types
+pnpm test     # vitest와 cargo test
+pnpm build
+```
+
+CI는 PR마다 같은 명령과 `cargo fmt --check`, `cargo clippy -D warnings`를 돌린다.
