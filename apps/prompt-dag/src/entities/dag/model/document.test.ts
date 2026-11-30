@@ -51,6 +51,28 @@ test("unconnected steps are offered as parallel work, a condition's two exits ar
   expect(cut).toContain("## 3. c\n\n선행 작업: 1");
   expect(cut).not.toContain("병렬 진행 가능: 3");
 
+  // a lone step runs alongside every step of a chain, not only the first
+  const lone = composePrompt({
+    version: 2,
+    nodes: [step("a"), step("b"), step("c"), step("x")],
+    edges: [{ source: "a", target: "b" }, { source: "b", target: "c" }],
+  });
+  expect(lone).toContain("## 2. b\n\n선행 작업: 1\n\n병렬 진행 가능: 4");
+  expect(lone).toContain("## 3. c\n\n선행 작업: 2\n\n병렬 진행 가능: 4");
+  expect(lone).toContain("## 4. x\n\n병렬 진행 가능: 1, 2, 3");
+
+  // a thousand steps in ten chains still compose quickly enough to do on every edit
+  const big: Dag = {
+    version: 2,
+    nodes: Array.from({ length: 1000 }, (_, index) => step(`n${index}`)),
+    edges: Array.from({ length: 990 }, (_, index) => ({ source: `n${index}`, target: `n${index + 10}` })),
+  };
+  const started = performance.now();
+  const bigPrompt = composePrompt(big);
+  expect(performance.now() - started).toBeLessThan(3000);
+  // each step names a handful of the others and counts the rest
+  expect(bigPrompt).toContain("## 1. n0\n\n병렬 진행 가능: 2, 3, 4, 5, 6, 7, 8, 9 외 892개");
+
   const branched = composePrompt({
     version: 2,
     nodes: [step("ok?", "condition"), step("yes"), step("no")],
