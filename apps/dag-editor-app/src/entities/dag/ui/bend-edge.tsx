@@ -1,4 +1,6 @@
-import { BaseEdge, EdgeLabelRenderer, Position, getBezierPath, getStraightPath, useReactFlow, type EdgeProps } from "@xyflow/react";
+import {
+  BaseEdge, EdgeLabelRenderer, Position, getBezierPath, getStraightPath, useInternalNode, useReactFlow, type EdgeProps,
+} from "@xyflow/react";
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { DagEdge } from "../model/document";
 import { stepRoute } from "../model/layout";
@@ -17,9 +19,27 @@ const arrowSteps: Record<string, [number, number]> = {
  * A curve or straight line has one grip in the middle; a right-angle line also has one on every corner.
  */
 export function BendEdge(props: EdgeProps<DagEdge>) {
-  const { id, sourceX, sourceY, targetX, targetY, data, label, markerEnd } = props;
+  const { id, data, label, markerEnd } = props;
   const { screenToFlowPosition, updateEdgeData } = useReactFlow();
   const [hovered, setHovered] = useState(false);
+  const from = useInternalNode(props.source);
+  const to = useInternalNode(props.target);
+  let ends = { ...props };
+  // a task above the next one, which is not off to its right, is joined bottom to top: a sequence reads as one
+  // vertical line, and a branch coming back from the next column drops in from above
+  if (from && to && !props.sourceHandleId) {
+    const [above, below] = [from.internals.positionAbsolute, to.internals.positionAbsolute];
+    const [fromX, toX] = [above.x + (from.measured.width ?? 0) / 2, below.x + (to.measured.width ?? 0) / 2];
+    const bottom = above.y + (from.measured.height ?? 0);
+    if (below.y > bottom && below.x < above.x + (from.measured.width ?? 0)) {
+      ends = {
+        ...props, sourceX: fromX, sourceY: bottom, sourcePosition: Position.Bottom,
+        targetX: toX, targetY: below.y, targetPosition: Position.Top,
+      };
+    }
+  }
+  const { sourceX, sourceY, targetX, targetY } = ends;
+  const stacked = ends.targetPosition === Position.Top;
   const midX = (sourceX + targetX) / 2;
   const midY = (sourceY + targetY) / 2;
   const bend = data?.bend;
@@ -29,11 +49,13 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
 
   if (data?.shape === "step") {
     const corners = stepRoute(
-      { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, props.sourcePosition === Position.Bottom, via,
+      { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, props.sourcePosition === Position.Bottom, via, stacked,
     );
     path = `M ${sourceX},${sourceY} ${corners.map((corner) => `L ${corner.x},${corner.y}`).join(" ")} L ${targetX},${targetY}`;
     // the one stored point every corner hangs off: a corner moves it along whichever axes they share
-    const anchor = via ?? (corners.length === 3 ? corners[1] : { x: corners[0].x, y: midY });
+    const anchor = via ?? (
+      corners.length === 3 ? corners[1] : stacked ? { x: midX, y: corners[0].y } : { x: corners[0].x, y: midY }
+    );
     const moves = (corner: Point) => (to: Point) => ({
       x: (corner.x === anchor.x ? to.x : anchor.x) - midX,
       y: (corner.y === anchor.y ? to.y : anchor.y) - midY,
@@ -45,7 +67,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
     ];
   } else {
     let [x, y] = [0, 0];
-    [path, x, y] = data?.shape === "straight" ? getStraightPath(props) : getBezierPath(props);
+    [path, x, y] = data?.shape === "straight" ? getStraightPath(ends) : getBezierPath(ends);
     if (via) {
       ({ x, y } = via);
       path = data?.shape === "straight"

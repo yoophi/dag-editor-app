@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { boundary, collapse, composePrompt, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
+import { boundary, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
 
 const edges = [{ source: "a", target: "b" }, { source: "b", target: "c" }];
 
@@ -110,6 +110,26 @@ test("a sub DAG folds, numbers its own steps, and unfolds onto its first and las
   const unfolded = expand(folded, "g");
   expect(unfolded.nodes.map((node) => [node.id, node.x])).toEqual([["a", 0], ["d", 300], ["b", 100], ["c", 200]]);
   expect(unfolded.edges.map((edge) => `${edge.source}>${edge.target}`).sort()).toEqual(["a>b", "b>c", "c>d"]);
+});
+
+test("stackVertically runs a sequence straight down and sends extra lines to the right", () => {
+  const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 7, y: 7 });
+  const stacked = stackVertically({
+    version: 1,
+    nodes: [step("a"), step("b"), step("c"), step("side"), step("ok?", "condition"), step("no"), step("yes")],
+    edges: [
+      { source: "a", target: "b", bend: { x: 5, y: 5 } }, { source: "b", target: "c" }, { source: "b", target: "side" },
+      { source: "c", target: "ok?" }, { source: "ok?", target: "yes", branch: "yes" }, { source: "ok?", target: "no", branch: "no" },
+      { source: "ok?", target: "a", branch: "no", back: true },
+    ],
+  });
+  const at = Object.fromEntries(stacked.nodes.map((node) => [node.id, [node.x, node.y]]));
+  expect([at.a, at.b, at.c]).toEqual([[35, 0], [35, 130], [35, 260]]);
+  // the second line out of b starts a column to the right, level with b
+  expect(at.side).toEqual([315, 130]);
+  // the condition is centred on the same column; 거짓 keeps going down, 참 goes right, level with the condition
+  expect([at["ok?"], at.no, at.yes]).toEqual([[15, 390], [35, 520], [595, 390]]);
+  expect(stacked.edges.every((edge) => edge.bend === undefined)).toBe(true);
 });
 
 test("templates are acyclic and survive the React Flow round trip", () => {

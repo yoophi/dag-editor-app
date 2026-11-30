@@ -43,6 +43,9 @@ test("stepRoute turns only at right angles and follows a dragged corner", () => 
     expect(rightAngled([source, ...stepRoute(source, target, down, via), { x: target.x - 1, y: target.y }, target])).toBe(true);
   }
   expect(stepRoute(source, { x: 300, y: 120 }, false, { x: 180, y: 0 })[0]).toEqual({ x: 180, y: 50 });
+  // stacked nodes: the line turns at the height between them, or wherever it was dragged
+  expect(stepRoute(source, { x: 130, y: 250 }, false, undefined, true)).toEqual([{ x: 100, y: 150 }, { x: 130, y: 150 }]);
+  expect(stepRoute(source, { x: 130, y: 250 }, false, { x: 0, y: 90 }, true)).toEqual([{ x: 100, y: 90 }, { x: 130, y: 90 }]);
   // a loop back to an earlier node dips below both ends by default
   expect(stepRoute(source, { x: 0, y: 10 }, true)[1]).toEqual({ x: -20, y: 80 });
   expect(stepRoute(source, { x: 0, y: 10 }, true, { x: -60, y: 200 })).toEqual([{ x: 100, y: 200 }, { x: -60, y: 200 }, { x: -60, y: 10 }]);
