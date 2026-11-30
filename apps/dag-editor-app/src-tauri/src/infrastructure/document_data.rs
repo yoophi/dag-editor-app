@@ -89,6 +89,8 @@ struct EdgeData {
         skip_serializing_if = "is_curve"
     )]
     shape: Shape,
+    #[serde(rename = "maxLoops", default, skip_serializing_if = "Option::is_none")]
+    max_loops: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -146,6 +148,7 @@ impl From<DocumentData> for Dag {
                     back: edge.back,
                     bend: edge.bend.map(|point| (point.x, point.y)),
                     shape: edge.shape,
+                    max_loops: edge.max_loops,
                 })
                 .collect(),
             blocks: data
@@ -194,6 +197,7 @@ impl From<&Dag> for DocumentData {
                     back: edge.back,
                     bend: edge.bend.map(|(x, y)| PointData { x, y }),
                     shape: edge.shape,
+                    max_loops: edge.max_loops,
                 })
                 .collect(),
             blocks: document

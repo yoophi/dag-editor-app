@@ -70,6 +70,8 @@ pub struct Edge {
     /// Where the user dragged the line, as an (x, y) offset from the midpoint of its ends.
     pub bend: Option<(f64, f64)>,
     pub shape: Shape,
+    /// How often a loop-back branch may be taken before the agent must stop and report.
+    pub max_loops: Option<u32>,
 }
 
 /// How a line is drawn. `Step` turns at right angles.
@@ -175,6 +177,12 @@ impl Dag {
             }
             if edge.back && edge.branch.is_none() {
                 return Err("Only a condition branch can loop back.");
+            }
+            if edge
+                .max_loops
+                .is_some_and(|count| !edge.back || !(1..=100).contains(&count))
+            {
+                return Err("Only a loop-back branch takes a cap, between 1 and 100.");
             }
             match indegree.get_mut(target) {
                 Some(_) if edge.back => {}
