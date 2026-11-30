@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -16,7 +16,7 @@ const deleteKeys = ["Backspace", "Delete"];
 const panButtons = [1];
 // leaves room for the toolbar that floats over the top of the canvas
 const fitOptions = { padding: 0.25 };
-const nodeTypes = { condition: ConditionNode, block: BlockNode, subdag: SubdagNode, context: ContextNode };
+const nodeTypes = { task: TaskNode, condition: ConditionNode, block: BlockNode, subdag: SubdagNode, context: ContextNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
   ["left", "왼쪽 맞춤", AlignStartVertical],
@@ -168,8 +168,8 @@ export function EditorPage() {
             onNodeContextMenu={(event, node) => {
               event.preventDefault();
               // blocks, sub DAGs and ghosts have no type to switch
-              if (node.type === undefined || node.type === "condition" || node.type === "context") {
-                if (node.className !== "ghost-node") setMenu({ node: node.id, x: event.clientX, y: event.clientY });
+              if (node.type === "task" || node.type === "condition" || node.type === "context") {
+                setMenu({ node: node.id, x: event.clientX, y: event.clientY });
               }
             }}
             minZoom={0.2}
@@ -351,6 +351,24 @@ export function EditorPage() {
                     세로 흐름: 참을 아래로, 거짓을 옆으로
                   </label>
                 )}
+                <div className="editor-row">
+                  <label>
+                    ID
+                    <input
+                      key={editor.selected.id}
+                      defaultValue={editor.selected.id}
+                      maxLength={128}
+                      spellCheck={false}
+                      title="이 작업을 가리키는 이름. 프롬프트와 MCP 도구가 이 값으로 작업을 부른다"
+                      onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                      onBlur={(event) => {
+                        // an id that is empty or already taken is not applied: the field goes back to the current one
+                        if (!editor.renameSelected(event.target.value)) event.target.value = editor.selected!.id;
+                      }}
+                    />
+                  </label>
+                  <button type="button" onClick={() => void navigator.clipboard.writeText(editor.selected!.id)}><Copy size={14} /> 복사</button>
+                </div>
                 <div className="editor-row">
                   <label>
                     배경색

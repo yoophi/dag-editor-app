@@ -45,14 +45,14 @@ done
 
 echo "replacing the canvas over MCP..."
 text set_dag '{"nodes":[{"id":"build","title":"smoke build","prompt":"build it","x":0,"y":28},{"id":"ok","kind":"condition","title":"smoke passed?","x":240,"y":0},{"id":"ship","title":"smoke ship","x":500,"y":28}],"edges":[{"source":"build","target":"ok"},{"source":"ok","target":"ship","branch":"then"},{"source":"ok","target":"build","branch":"else","back":true,"maxLoops":2}]}'
-expect_prompt "## 3. smoke ship"
+expect_prompt "## 3. [ship] smoke ship"
 expect_prompt "(최대 2회."
 # (the reply is JSON, so quotes inside the prompt arrive escaped: match around them)
 expect_prompt "</tasks>" '{"format":"xml"}'
 
 echo "editing part of it..."
 text add_node '{"id":"notes","title":"smoke notes","after":"ship"}'
-expect_prompt "## 4. smoke notes"
+expect_prompt "## 4. [notes] smoke notes"
 text remove '{"node":"notes"}'
 
 echo "smoke test passed: the window loaded, took changes over MCP and composed the prompt"

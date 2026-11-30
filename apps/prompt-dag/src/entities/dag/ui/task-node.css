@@ -1,0 +1,28 @@
+/* the look of React Flow's default node, which a task was before it needed a corner for its id */
+.task-node {
+  position: relative;
+  width: 150px;
+  padding: 10px;
+  border: 1px solid #1a192b;
+  border-radius: 3px;
+  color: #222;
+  background: #fff;
+  font-size: 12px;
+  text-align: center;
+}
+/* the id a step is known by, shared by every kind of step; ids as long as a UUID are cut short */
+.node-id {
+  position: absolute;
+  top: -8px;
+  left: 6px;
+  max-width: 96px;
+  overflow: hidden;
+  padding: 0 5px;
+  border: 1px solid #c9c4b4;
+  border-radius: 7px;
+  color: #636958;
+  background: #faf8f0;
+  font: 600 9px/13px ui-monospace, Menlo, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

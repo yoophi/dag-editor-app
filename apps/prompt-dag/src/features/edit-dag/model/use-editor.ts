@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
 } from "../../../entities/dag";
 
@@ -19,10 +19,15 @@ export function useEditor() {
   // `stack` remembers the DAGs it was entered from, so `dag` is always the whole document.
   const [stack, setStack] = useState<{ parent: Dag; id: string }[]>([]);
   const view = useMemo(() => toDag(nodes, edges), [nodes, edges]);
-  const dag = useMemo(() => stack.reduceRight<Dag>((inner, frame) => ({
-    ...frame.parent,
-    nodes: frame.parent.nodes.map((node) => node.id === frame.id ? { ...node, dag: inner } : node),
-  }), view), [view, stack]);
+  // the highest T-n number given out so far; it only grows, so a deleted step's id is never reused
+  const [serial, setSerial] = useState(() => lastSerial(starter));
+  const dag = useMemo(() => ({
+    ...stack.reduceRight<Dag>((inner, frame) => ({
+      ...frame.parent,
+      nodes: frame.parent.nodes.map((node) => node.id === frame.id ? { ...node, dag: inner } : node),
+    }), view),
+    serial: serial || undefined,
+  }), [view, stack, serial]);
   const snapshot = useMemo(() => JSON.stringify(dag), [dag]);
   // moving things around does not change the prompt, so it is only recomposed when the structure or wording does
   const structure = useMemo(() => JSON.stringify(dag, (key, value) =>
@@ -108,6 +113,8 @@ export function useEditor() {
     setNodes([...next.nodes, ...around.nodes]);
     setEdges([...next.edges, ...around.edges]);
     setStack(frames);
+    // a whole document arriving (opened, a template, from an agent) brings its own count
+    if (frames.length === 0) setSerial((current) => Math.max(document.serial ? 0 : current, lastSerial(document)));
     if (refit) setDocumentKey((key) => key + 1);
   }
 
@@ -191,7 +198,7 @@ export function useEditor() {
 
   function updateSelected(data: Partial<DagNode["data"]>) {
     setNodes((current) => current.map((node) => node.selected
-      ? node.type === "block" ? { ...node, data: { ...node.data, ...data } } : paint({ ...node, data: { ...node.data, ...data } })
+      ? { ...node, data: { ...node.data, ...data } }
       : node));
   }
 
@@ -286,7 +293,7 @@ export function useEditor() {
     /** Turns a node (the selected one unless named) into a task, a condition or a context note, fixing its lines to suit. */
     setKind: (kind: Exclude<Kind, "subdag">, id = nodes.find((node) => node.selected)?.id) => {
       setNodes((current) => current.map((node) => node.id === id
-        ? paint({ ...node, type: kind === "task" ? undefined : kind })
+        ? { ...node, type: kind }
         : node));
       setEdges((current) => current
         // only a condition can loop back, so anything else drops those lines; a new condition sends its lines out of 참
@@ -298,6 +305,15 @@ export function useEditor() {
           nodes: [],
           edges: [{ ...toDag([], [edge]).edges[0], branch: kind === "condition" ? (edge.sourceHandle as Branch | null) ?? "then" : undefined }],
         }).edges[0]));
+    },
+    /** Gives the selected node another id. False when the id is empty or already taken. */
+    renameSelected: (to: string) => {
+      const from = nodes.find((node) => node.selected)?.id;
+      const renamed = from === undefined ? null : renameNode(view, from, to.trim());
+      if (!renamed) return false;
+      show(renamed, stack, false);
+      setNodes((current) => current.map((node) => node.id === to.trim() ? { ...node, selected: true } : node));
+      return true;
     },
     /** Reshapes one line, or the whole selection when that line is part of it. */
     setEdgeShape: (id: string, shape: EdgeShape | undefined) => setEdges((current) => {
@@ -359,9 +375,10 @@ export function useEditor() {
       if (nodes.length >= maxNodes) return;
       const offset = (nodes.length % 8) * 24; // keeps consecutive new nodes from stacking exactly
       const position = flow.screenToFlowPosition({ x: window.innerWidth / 2 - 200 + offset, y: window.innerHeight / 2 + offset });
+      setSerial(serial + 1);
       setNodes((current) => [
         ...current.map((node) => ({ ...node, selected: false })),
-        { ...fromDag({ version: 2, nodes: [{ id: crypto.randomUUID(), kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
+        { ...fromDag({ version: 2, nodes: [{ id: `T-${serial + 1}`, kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
       ]);
     },
     removeSelected: () => void flow.deleteElements({

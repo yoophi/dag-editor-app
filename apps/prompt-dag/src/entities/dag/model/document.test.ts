@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { boundary, changedNodes, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, starter, summarize, toDag, type Dag } from "./document";
+import { boundary, changedNodes, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, lastSerial, renameNode, starter, summarize, toDag, type Dag } from "./document";
 
 const edges = [{ source: "a", target: "b" }, { source: "b", target: "c" }];
 
@@ -40,9 +40,9 @@ test("composePrompt orders steps after their dependencies", () => {
     edges: [...edges, { source: "a", target: "c" }],
   };
   const prompt = composePrompt(dag);
-  expect(prompt.indexOf("## 1. A")).toBeLessThan(prompt.indexOf("## 2. B"));
-  expect(prompt.indexOf("## 2. B")).toBeLessThan(prompt.indexOf("## 3. C"));
-  expect(prompt).toContain("## 3. C\n\n선행 작업: 1, 2\n\ndo c");
+  expect(prompt.indexOf("## 1. [a] A")).toBeLessThan(prompt.indexOf("## 2. [b] B"));
+  expect(prompt.indexOf("## 2. [b] B")).toBeLessThan(prompt.indexOf("## 3. [c] C"));
+  expect(prompt).toContain("## 3. [c] C\n\n선행 작업: 1, 2\n\ndo c");
 });
 
 test("composePrompt spells out condition branches", () => {
@@ -52,8 +52,8 @@ test("composePrompt spells out condition branches", () => {
     nodes: [step("ok?", "condition"), step("fallback"), step("go")],
     edges: [{ source: "ok?", target: "fallback", branch: "else" }, { source: "ok?", target: "go", branch: "then" }],
   });
-  expect(prompt).toContain("## 1. 조건: ok?\n\n- 참이면 3번 작업으로 진행\n- 거짓이면 2번 작업으로 진행");
-  expect(prompt).toContain("## 2. fallback\n\n선행 작업: 1(거짓일 때)");
+  expect(prompt).toContain("## 1. [ok?] 조건: ok?\n\n- 참이면 3번 작업으로 진행\n- 거짓이면 2번 작업으로 진행");
+  expect(prompt).toContain("## 2. [fallback] fallback\n\n선행 작업: 1(거짓일 때)");
   expect(prompt).toContain("선택되지 않은 분기");
 });
 
@@ -63,15 +63,15 @@ test("a back edge loops without breaking the order", () => {
   // the cap lives on the line now, not in the condition's wording
   expect(prompt).not.toContain("3회 반복해도");
   expect(fromDag(loop).edges.map((edge) => edge.label).filter(Boolean)).toEqual(["참", "거짓 · 반복 최대 3회"]);
-  expect(prompt).toContain("## 2. 구현·수정\n\n선행 작업: 1\n\n");
+  expect(prompt).toContain("## 2. [implement] 구현·수정\n\n선행 작업: 1\n\n");
 });
 
 test("unconnected steps are offered as parallel work, a condition's two exits are not", () => {
   const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 0, y: 0 });
   const cut = composePrompt({ version: 2, nodes: [step("a"), step("b"), step("c")], edges: [{ source: "a", target: "c" }] });
   expect(cut).toContain("병렬로 진행합니다");
-  expect(cut).toContain("## 1. a\n\n병렬 진행 가능: 2");
-  expect(cut).toContain("## 3. c\n\n선행 작업: 1");
+  expect(cut).toContain("## 1. [a] a\n\n병렬 진행 가능: 2");
+  expect(cut).toContain("## 3. [c] c\n\n선행 작업: 1");
   expect(cut).not.toContain("병렬 진행 가능: 3");
 
   // a lone step runs alongside every step of a chain, not only the first
@@ -80,9 +80,9 @@ test("unconnected steps are offered as parallel work, a condition's two exits ar
     nodes: [step("a"), step("b"), step("c"), step("x")],
     edges: [{ source: "a", target: "b" }, { source: "b", target: "c" }],
   });
-  expect(lone).toContain("## 2. b\n\n선행 작업: 1\n\n병렬 진행 가능: 4");
-  expect(lone).toContain("## 3. c\n\n선행 작업: 2\n\n병렬 진행 가능: 4");
-  expect(lone).toContain("## 4. x\n\n병렬 진행 가능: 1, 2, 3");
+  expect(lone).toContain("## 2. [b] b\n\n선행 작업: 1\n\n병렬 진행 가능: 4");
+  expect(lone).toContain("## 3. [c] c\n\n선행 작업: 2\n\n병렬 진행 가능: 4");
+  expect(lone).toContain("## 4. [x] x\n\n병렬 진행 가능: 1, 2, 3");
 
   // a thousand steps in ten chains still compose quickly enough to do on every edit
   const big: Dag = {
@@ -94,7 +94,7 @@ test("unconnected steps are offered as parallel work, a condition's two exits ar
   const bigPrompt = composePrompt(big);
   expect(performance.now() - started).toBeLessThan(3000);
   // each step names a handful of the others and counts the rest
-  expect(bigPrompt).toContain("## 1. n0\n\n병렬 진행 가능: 2, 3, 4, 5, 6, 7, 8, 9 외 892개");
+  expect(bigPrompt).toContain("## 1. [n0] n0\n\n병렬 진행 가능: 2, 3, 4, 5, 6, 7, 8, 9 외 892개");
 
   const branched = composePrompt({
     version: 2,
@@ -113,7 +113,7 @@ test("background blocks round-trip and stay out of the prompt", () => {
     blocks: [{ id: "g", title: "그룹", color: "#aabbcc", x: -20, y: -40, width: 300, height: 160 }],
   };
   const flow = fromDag(dag);
-  expect(flow.nodes.map((node) => node.type)).toEqual(["block", undefined]);
+  expect(flow.nodes.map((node) => node.type)).toEqual(["block", "task"]);
   expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
   expect(composePrompt(dag)).not.toContain("그룹");
 
@@ -146,8 +146,8 @@ test("a sub DAG folds, numbers its own steps, and unfolds onto its first and las
   expect([group.x, group.dag!.nodes[1].x, summarize(group.dag!)]).toEqual([100, 100, "2단계: b → c"]);
 
   const prompt = composePrompt(folded);
-  expect(prompt).toContain("## 2. 묶음: 서브 DAG\n\n선행 작업: 1\n\n### 2.1. b\n\n### 2.2. c\n\n선행 작업: 2.1");
-  expect(prompt).toContain("## 3. d\n\n선행 작업: 2");
+  expect(prompt).toContain("## 2. [g] 묶음: 서브 DAG\n\n선행 작업: 1\n\n### 2.1. [b] b\n\n### 2.2. [c] c\n\n선행 작업: 2.1");
+  expect(prompt).toContain("## 3. [d] d\n\n선행 작업: 2");
 
   const flow = fromDag(folded);
   expect(toDag(flow.nodes, flow.edges)).toEqual(folded);
@@ -212,14 +212,14 @@ test("context nodes are guidance: out of the order, named on the steps they poin
     edges: [{ source: "rule", target: "a" }, { source: "a", target: "b" }],
   };
   const prompt = composePrompt(dag);
-  expect(prompt).toContain("## 컨텍스트: 코딩 규칙\n\n요청하지 않은 추상화는 넣지 않는다.\n\n## 1. 구현\n\n참고 컨텍스트: 코딩 규칙\n\n구현한다\n\n## 2. 검증\n\n선행 작업: 1");
+  expect(prompt).toContain("## 컨텍스트: 코딩 규칙\n\n요청하지 않은 추상화는 넣지 않는다.\n\n## 1. [a] 구현\n\n참고 컨텍스트: 코딩 규칙\n\n구현한다\n\n## 2. [b] 검증\n\n선행 작업: 1");
   expect(prompt).toContain("번호 순서대로");
   // a context node inside a selection is not a second way in
   expect(typeof collapse(dag, new Set(["rule", "a", "b"]), "g")).toBe("object");
   expect(toDag(fromDag(dag).nodes, fromDag(dag).edges)).toEqual(dag);
 });
 
-test("a node's colour is saved, and painted on a plain task through its style", () => {
+test("a node's colour is saved and handed to the node that draws itself", () => {
   const dag: Dag = {
     version: 2,
     nodes: [
@@ -229,7 +229,7 @@ test("a node's colour is saved, and painted on a plain task through its style", 
     edges: [],
   };
   const flow = fromDag(dag);
-  expect(flow.nodes.map((node) => node.style)).toEqual([{ background: "#ffe08a" }, undefined]);
+  expect(flow.nodes.map((node) => [node.type, node.data.color])).toEqual([["task", "#ffe08a"], ["condition", "#c4e0ff"]]);
   expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
 });
 
@@ -246,11 +246,11 @@ test("the three prompt formats carry the same steps, in the same order, with the
   const picks = {
     markdown: (text: string) => text.match(/^#+ [\d.]+\. .*$|^- (참|거짓)이면.*$/gm),
     checklist: (text: string) => text.match(/^ *- \[ \] [\d.]+\. .*$|^ *- (참|거짓)이면.*$/gm),
-    xml: (text: string) => text.match(/<task id="[^"]*" title="[^"]*"|<branch>[^<]*/g),
+    xml: (text: string) => text.match(/<task id="[^"]*" ref="[^"]*" title="[^"]*"|<branch>[^<]*/g),
   };
   const plain = (line: string) => line
     .replace(/^#+ |^ *- \[ \] |^ *- /, "")
-    .replace(/<task id="([^"]*)" title="([^"]*)"/, "$1. $2").replace("<branch>", "")
+    .replace(/<task id="([^"]*)" ref="([^"]*)" title="([^"]*)"/, "$1. [$2] $3").replace("<branch>", "")
     .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   for (const dag of samples) {
     const [markdown, checklist, xml] = (["markdown", "checklist", "xml"] as const).map((format) =>
@@ -259,7 +259,7 @@ test("the three prompt formats carry the same steps, in the same order, with the
     expect(xml).toEqual(markdown);
   }
   const xml = composePrompt({ version: 2, nodes: [{ id: "a", title: 'a < "b"', prompt: "x & y", x: 0, y: 0 }], edges: [] }, "xml");
-  expect(xml).toContain('<task id="1" title="a &lt; &quot;b&quot;">\n    x &amp; y\n  </task>');
+  expect(xml).toContain('<task id="1" ref="a" title="a &lt; &quot;b&quot;">\n    x &amp; y\n  </task>');
 });
 
 test("changedNodes counts what an agent added, removed or altered", () => {
@@ -269,6 +269,20 @@ test("changedNodes counts what an agent added, removed or altered", () => {
   // b altered, d added, c removed
   expect(changedNodes(before, after)).toBe(3);
   expect(changedNodes(before, before)).toBe(0);
+});
+
+test("ids: new numbers never repeat, and a rename carries the lines along", () => {
+  const step = (id: string, dag?: Dag) => ({ id, title: id, prompt: "", x: 0, y: 0, dag });
+  const inner: Dag = { version: 2, nodes: [step("T-9")], edges: [] };
+  // the highest number counts wherever it is, and a remembered serial outlives the step that had it
+  expect(lastSerial({ version: 2, nodes: [step("T-2"), step("free-form"), step("g", inner)], edges: [] })).toBe(9);
+  expect(lastSerial({ version: 2, nodes: [step("T-2")], edges: [], serial: 40 })).toBe(40);
+
+  const dag: Dag = { version: 2, nodes: [step("a"), step("b")], edges: [{ source: "a", target: "b" }] };
+  expect(renameNode(dag, "a", "T-1")).toEqual({ version: 2, nodes: [{ ...step("a"), id: "T-1" }, step("b")], edges: [{ source: "T-1", target: "b" }] });
+  // an id that is empty or already another step's is refused
+  expect([renameNode(dag, "a", "b"), renameNode(dag, "a", " "), renameNode(dag, "a", "ghost:in")]).toEqual([null, null, null]);
+  expect(composePrompt(renameNode(dag, "a", "T-1")!)).toContain("## 1. [T-1] a");
 });
 
 test("sample DAGs are acyclic and survive the React Flow round trip", () => {

@@ -10,6 +10,8 @@ pub struct DocumentData {
     edges: Vec<EdgeData>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     blocks: Vec<BlockData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    serial: Option<u32>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -172,6 +174,7 @@ impl From<DocumentData> for Dag {
                     locked: block.locked,
                 })
                 .collect(),
+            serial: data.serial,
         }
     }
 }
@@ -222,6 +225,7 @@ impl From<&Dag> for DocumentData {
                     locked: block.locked,
                 })
                 .collect(),
+            serial: document.serial,
         }
     }
 }
