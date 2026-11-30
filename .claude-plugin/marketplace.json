@@ -1,0 +1,12 @@
+{
+  "name": "prompt-dag",
+  "owner": { "name": "yoophi" },
+  "description": "PromptDAG: draw agentic coding work as a DAG and compose the prompt to run",
+  "plugins": [
+    {
+      "name": "prompt-dag",
+      "source": "./plugins/claude",
+      "description": "Connect your agent to PromptDAG"
+    }
+  ]
+}

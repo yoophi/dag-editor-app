@@ -16,6 +16,22 @@ use crate::{application::LiveDag, domain::Dag, infrastructure::DocumentData};
 
 const FORMATS: [&str; 3] = ["markdown", "xml", "checklist"];
 
+/// What every client is told on connecting. Short, because some clients show it with every tool.
+const INSTRUCTIONS: &str = "PromptDAG shows the work plan the user is drawing as a DAG in its desktop app. \
+Call get_instructions before reading or changing the DAG and follow it. \
+Use these tools when the user asks to show, plan or update work as a DAG, or to carry out the plan on the canvas.";
+
+/// The full guide, the same text Claude Code gets as the plugin's skill, served here so any MCP client can have it.
+const GUIDE: &str = include_str!("../../../../../plugins/claude/skills/prompt-dag/SKILL.md");
+
+/// The guide without the front matter that only a skill loader reads.
+fn guide() -> &'static str {
+    GUIDE
+        .strip_prefix("---")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map_or(GUIDE, |(_, body)| body.trim_start())
+}
+
 fn tools() -> Value {
     json!([
         {
@@ -163,6 +179,11 @@ fn tools() -> Value {
                 }
             }
         }
+        ,{
+            "name": "get_instructions",
+            "description": "How to use these tools well: when to read first, how to write tasks, conditions, loops and context notes, and how to lay nodes out. Call it once before the other tools.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }
     ])
 }
 
@@ -191,6 +212,7 @@ fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
             live.replace(document)?;
             Ok(summary)
         }
+        "get_instructions" => Ok(guide().to_owned()),
         "add_node" => edit(live, |document| {
             let mut node = arguments.clone();
             let nodes = document["nodes"].as_array().cloned().unwrap_or_default();
@@ -326,6 +348,7 @@ fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
         "initialize" => json!({
             "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
+            "instructions": INSTRUCTIONS,
             "serverInfo": { "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") }
         }),
         "ping" => json!({}),
@@ -401,7 +424,19 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            6
+            7
+        );
+        // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
+        assert!(init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("get_instructions"));
+        let guide = tool(&live, "get_instructions", json!({}));
+        let text = guide["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.starts_with("# PromptDAG")
+                && text.contains("add_node")
+                && !text.contains("description:")
         );
         assert_eq!(
             rpc(&live, &json!({ "id": 2, "method": "nope" })).unwrap()["error"]["code"],

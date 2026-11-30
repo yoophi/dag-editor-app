@@ -1,0 +1,6 @@
+{
+  "name": "prompt-dag",
+  "version": "0.1.0",
+  "description": "Connect Claude Code to PromptDAG: read and edit the work plan drawn as a DAG in the desktop app",
+  "author": { "name": "yoophi" }
+}
