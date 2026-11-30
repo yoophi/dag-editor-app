@@ -2,7 +2,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Check, Play, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
 import { ends, sizes, summarize, type Dag, type DagNode } from "../model/document";
-import { useNear } from "./hovered";
+import { useNeighbourColor } from "./hovered";
 import "./subdag-node.css";
 
 /** A view setting for the whole canvas: true draws every sub DAG with its steps inside, false as a summary. */
@@ -13,10 +13,10 @@ export const SubdagsExpanded = createContext(false);
  * or a frame with its steps and their lines drawn inside. Either way it is edited by opening it.
  */
 export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
-  const near = useNear(id);
+  const hoverColor = useNeighbourColor(id);
   const expanded = useContext(SubdagsExpanded);
   return (
-    <div className="subdag-node" data-near={near} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
+    <div className="subdag-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} style={{ background: hoverColor ?? data.color }}>
       <Handle type="target" position={Position.Left} />
       <span className="node-id">{id}</span>
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
