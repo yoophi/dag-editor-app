@@ -1,0 +1,17 @@
+.bend-edge-grip {
+  position: absolute;
+  padding: 1px 6px;
+  border: 1px solid #c9c4b4;
+  border-radius: 9px;
+  color: #5c3d0a;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: all;
+  touch-action: none;
+  cursor: grab;
+}
+.bend-edge-grip:active { cursor: grabbing; }
+/* an unlabelled line shows its grip only while the line or the grip is hovered, focused or dragged */
+.bend-edge-grip:empty { width: 11px; height: 11px; padding: 0; border-radius: 50%; border-color: #96653f; opacity: 0; }
+.bend-edge-grip[data-hovered="true"], .bend-edge-grip:hover, .bend-edge-grip:active, .bend-edge-grip:focus-visible { opacity: 1; }

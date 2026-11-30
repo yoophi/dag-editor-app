@@ -1,0 +1,26 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Dag } from "../model/document";
+
+export function openDocument() {
+  return invoke<{ document: Dag; path: string } | null>("open_dag");
+}
+
+export function saveDocument(document: Dag, previousPath: string | null) {
+  return invoke<string | null>("save_dag", { document, previousPath });
+}
+
+/** The DAG a coding agent may have set before this window started listening; empty when none did. */
+export function liveDocument() {
+  return invoke<Dag>("live_dag");
+}
+
+/** Reports what the user sees now, so coding agents reading over MCP get the same DAG and prompt. */
+export function syncDocument(document: Dag, prompt: string) {
+  return invoke<void>("sync_dag", { document, prompt });
+}
+
+/** Calls back whenever a coding agent replaces the DAG over MCP. Resolves to the function that stops listening. */
+export function onAgentDocument(apply: (document: Dag) => void) {
+  return listen<Dag>("dag", (event) => apply(event.payload));
+}

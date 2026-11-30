@@ -1,0 +1,252 @@
+import { Position, type Edge, type Node } from "@xyflow/react";
+
+export type DagNode = Node<{ label: string; prompt: string }>;
+type Point = { x: number; y: number };
+/** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
+export type DagEdge = Edge<{ bend?: Point }, "bend">;
+
+export type Branch = "yes" | "no";
+export const branchLabels: Record<Branch, string> = { yes: "참", no: "거짓" };
+
+type Step = { id: string; kind?: "task" | "condition"; title: string; prompt: string; x: number; y: number };
+/** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
+type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point };
+export type Dag = { version: 1; nodes: Step[]; edges: Link[] };
+
+export const maxNodes = 1_000;
+export const maxTitleLength = 160;
+export const maxPromptLength = 20_000;
+
+export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
+  return {
+    version: 1,
+    nodes: nodes.map((node) => ({
+      id: node.id, kind: node.type === "condition" ? "condition" : undefined, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+    })),
+    edges: edges.map(({ source, target, sourceHandle, animated, data }) => ({
+      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend,
+    })),
+  };
+}
+
+export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
+  return {
+    nodes: dag.nodes.map((node) => ({
+      id: node.id,
+      type: node.kind === "condition" ? "condition" : undefined,
+      position: { x: node.x, y: node.y },
+      data: { label: node.title, prompt: node.prompt },
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
+    })),
+    // React Flow's own `animated` (dashed) flag is what carries `back` on the canvas
+    edges: dag.edges.map(({ source, target, branch, back, bend }) => ({
+      id: `${source}->${target}`, type: "bend", data: { bend }, source, target, sourceHandle: branch, animated: back,
+      label: branch && branchLabels[branch] + (back ? " · 반복" : ""),
+    })),
+  };
+}
+
+/** Adding source→target closes a cycle when source is already reachable from target. */
+export function createsCycle(edges: Link[], source: string, target: string) {
+  const stack = [target];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (id === source) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const edge of edges) if (edge.source === id) stack.push(edge.target);
+  }
+  return false;
+}
+
+// shortcut: O(n²) scan keeps document order stable for ties, switch to a queue-based Kahn if graphs pass a few thousand nodes
+function topoSort(dag: Dag) {
+  const edges = dag.edges.filter((edge) => !edge.back);
+  const indegree = new Map(dag.nodes.map((node) => [node.id, 0]));
+  for (const edge of edges) indegree.set(edge.target, (indegree.get(edge.target) ?? 0) + 1);
+  const pending = [...dag.nodes];
+  const sorted: Step[] = [];
+  for (;;) {
+    const index = pending.findIndex((node) => indegree.get(node.id) === 0);
+    if (index < 0) return sorted;
+    const [node] = pending.splice(index, 1);
+    sorted.push(node);
+    for (const edge of edges) {
+      if (edge.source === node.id) indegree.set(edge.target, indegree.get(edge.target)! - 1);
+    }
+  }
+}
+
+export function composePrompt(dag: Dag) {
+  const order = topoSort(dag);
+  const numbers = new Map(order.map((node, index) => [node.id, index + 1]));
+  const steps = order.map((node, index) => {
+    const requires = dag.edges
+      .filter((edge) => edge.target === node.id && !edge.back)
+      .map((edge) => ({ number: numbers.get(edge.source)!, branch: edge.branch }))
+      .sort((a, b) => a.number - b.number)
+      .map(({ number, branch }) => branch ? `${number}(${branchLabels[branch]}일 때)` : `${number}`);
+    const branches = dag.edges
+      .filter((edge) => edge.source === node.id && edge.branch)
+      .map((edge) => ({ number: numbers.get(edge.target)!, branch: edge.branch!, back: edge.back }))
+      .sort((a, b) => b.branch.localeCompare(a.branch) || a.number - b.number)
+      .map(({ number, branch, back }) =>
+        `- ${branchLabels[branch]}이면 ${number}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}`);
+    return [
+      `## ${index + 1}. ${node.kind === "condition" ? "조건: " : ""}${node.title}`,
+      requires.length > 0 ? `선행 작업: ${requires.join(", ")}` : "",
+      node.prompt.trim(),
+      branches.join("\n"),
+    ].filter(Boolean).join("\n\n");
+  });
+  return [
+    "아래 작업을 번호 순서대로 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작합니다.",
+    ...(dag.nodes.some((node) => node.kind === "condition")
+      ? ["조건 단계에서는 판단 결과에 해당하는 분기만 수행합니다. 선택되지 않은 분기에만 딸린 작업은 건너뛰고, 건너뛴 작업은 끝난 것으로 봅니다."]
+      : []),
+    ...(dag.edges.some((edge) => edge.back)
+      ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."]
+      : []),
+    ...steps,
+  ].join("\n\n");
+}
+
+export const templates: Record<string, Dag> = {
+  "기능 구현 (병렬 합류)": {
+    version: 1,
+    nodes: [
+      { id: "analyze", title: "요구사항 분석", prompt: "요청과 관련 코드를 읽고 변경이 닿아야 할 곳(호출부, 테스트, 설정)을 목록으로 정리한다.", x: 0, y: 80 },
+      { id: "design", title: "설계", prompt: "기존 구조와 컨벤션을 따르는 가장 작은 변경안을 정한다.", x: 240, y: 80 },
+      { id: "implement", title: "구현", prompt: "설계대로 구현한다. 요청하지 않은 추상화나 옵션은 넣지 않는다.", x: 480, y: 0 },
+      { id: "test", title: "테스트 작성", prompt: "새 로직의 핵심 동작과 경계 조건을 검증하는 테스트를 작성한다.", x: 480, y: 160 },
+      { id: "verify", title: "검증", prompt: "타입 검사, 테스트, 빌드를 실행하고 실패하면 원인을 고친다.", x: 720, y: 80 },
+      { id: "report", title: "결과 보고", prompt: "바꾼 것, 확인한 것, 확인하지 못한 것과 남은 위험을 짧게 보고한다.", x: 960, y: 80 },
+    ],
+    edges: [
+      { source: "analyze", target: "design" },
+      { source: "design", target: "implement" },
+      { source: "design", target: "test" },
+      { source: "implement", target: "verify" },
+      { source: "test", target: "verify" },
+      { source: "verify", target: "report" },
+    ],
+  },
+  "버그 수정 (조건 분기)": {
+    version: 1,
+    nodes: [
+      { id: "reproduce", title: "재현", prompt: "버그를 재현하는 가장 작은 절차나 실패하는 테스트를 만든다.", x: 0, y: 28 },
+      { id: "reproduced", kind: "condition", title: "재현되는가?", prompt: "보고된 증상이 같은 조건에서 다시 나타나는지 판단한다.", x: 240, y: 0 },
+      { id: "diagnose", title: "원인 분석", prompt: "증상이 아닌 근본 원인을 찾는다. 수정할 함수의 호출부를 모두 확인한다.", x: 500, y: 28 },
+      { id: "fix", title: "수정", prompt: "공유 코드에서 근본 원인을 한 번만 고친다.", x: 740, y: 28 },
+      { id: "regress", title: "회귀 테스트", prompt: "재현 테스트가 통과하는지, 기존 테스트가 깨지지 않았는지 확인한다.", x: 980, y: 28 },
+      { id: "ask", title: "추가 정보 요청", prompt: "시도한 재현 절차와 환경을 정리하고, 재현에 필요한 정보를 요청한 뒤 멈춘다.", x: 500, y: 180 },
+    ],
+    edges: [
+      { source: "reproduce", target: "reproduced" },
+      { source: "reproduced", target: "diagnose", branch: "yes" },
+      { source: "reproduced", target: "ask", branch: "no" },
+      { source: "diagnose", target: "fix" },
+      { source: "fix", target: "regress" },
+    ],
+  },
+  "구현-검증 반복 (루프)": {
+    version: 1,
+    nodes: [
+      { id: "plan", title: "변경 계획", prompt: "요청을 읽고 바꿀 파일과 검증 방법을 정한다.", x: 0, y: 28 },
+      { id: "implement", title: "구현·수정", prompt: "계획대로 구현한다. 되돌아온 경우에는 직전 실패의 원인만 고친다.", x: 240, y: 28 },
+      { id: "run", title: "테스트 실행", prompt: "타입 검사와 테스트를 실행하고 실패 내용을 기록한다.", x: 480, y: 28 },
+      { id: "passed", kind: "condition", title: "모두 통과?", prompt: "실패가 하나도 없는지 판단한다. 3회 반복해도 통과하지 못하면 반복을 멈추고 남은 실패를 보고한다.", x: 720, y: 0 },
+      { id: "report", title: "결과 보고", prompt: "바꾼 것과 검증 결과, 반복 횟수를 보고한다.", x: 980, y: 28 },
+    ],
+    edges: [
+      { source: "plan", target: "implement" },
+      { source: "implement", target: "run" },
+      { source: "run", target: "passed" },
+      { source: "passed", target: "report", branch: "yes" },
+      { source: "passed", target: "implement", branch: "no", back: true },
+    ],
+  },
+  "병렬 조사 후 종합 (팬아웃)": {
+    version: 1,
+    nodes: [
+      { id: "question", title: "질문 정의", prompt: "답해야 할 질문과 답의 형태를 한 문단으로 정리한다.", x: 0, y: 120 },
+      { id: "code", title: "코드 조사", prompt: "관련 모듈과 호출 흐름을 읽고 근거가 되는 파일과 줄을 모은다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.", x: 260, y: 0 },
+      { id: "docs", title: "문서 조사", prompt: "README, 설계 문서, 이슈에서 관련 결정과 제약을 찾는다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.", x: 260, y: 120 },
+      { id: "history", title: "변경 이력 조사", prompt: "git 이력에서 해당 영역이 왜 지금 모습이 됐는지 확인한다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.", x: 260, y: 240 },
+      { id: "synthesize", title: "종합", prompt: "세 조사의 결과를 맞춰 보고, 서로 어긋나는 부분은 근거가 더 강한 쪽을 택한다.", x: 520, y: 120 },
+      { id: "answer", title: "답변 작성", prompt: "결론을 먼저 쓰고 근거와 확인하지 못한 점을 덧붙인다.", x: 760, y: 120 },
+    ],
+    edges: [
+      { source: "question", target: "code" },
+      { source: "question", target: "docs" },
+      { source: "question", target: "history" },
+      { source: "code", target: "synthesize" },
+      { source: "docs", target: "synthesize" },
+      { source: "history", target: "synthesize" },
+      { source: "synthesize", target: "answer" },
+    ],
+  },
+  "코드 리뷰 (중첩 조건)": {
+    version: 1,
+    nodes: [
+      { id: "read", title: "변경 파악", prompt: "diff와 관련 이슈를 읽고 변경의 의도를 한 문장으로 적는다.", x: 0, y: 28 },
+      { id: "tested", kind: "condition", title: "테스트가 있는가?", prompt: "바뀐 로직을 검증하는 테스트가 함께 들어왔는지 판단한다.", x: 240, y: 0 },
+      { id: "request", title: "테스트 요청", prompt: "빠진 테스트 시나리오를 구체적으로 적어 요청한다.", x: 500, y: 200 },
+      { id: "risky", kind: "condition", title: "위험한 변경인가?", prompt: "인증, 결제, 데이터 삭제, 마이그레이션에 닿는지 판단한다.", x: 500, y: 0 },
+      { id: "deep", title: "정밀 리뷰", prompt: "경계 조건, 실패 경로, 되돌리기 방법을 줄 단위로 확인한다.", x: 760, y: -60 },
+      { id: "quick", title: "빠른 리뷰", prompt: "컨벤션과 가독성 위주로 확인한다.", x: 760, y: 120 },
+      { id: "summary", title: "리뷰 요약", prompt: "발견한 문제를 심각도 순으로 정리하고 승인 여부를 밝힌다.", x: 1020, y: 28 },
+    ],
+    edges: [
+      { source: "read", target: "tested" },
+      { source: "tested", target: "risky", branch: "yes" },
+      { source: "tested", target: "request", branch: "no" },
+      { source: "risky", target: "deep", branch: "yes" },
+      { source: "risky", target: "quick", branch: "no" },
+      { source: "deep", target: "summary" },
+      { source: "quick", target: "summary" },
+      { source: "request", target: "summary" },
+    ],
+  },
+  "리팩터링 (직렬)": {
+    version: 1,
+    nodes: [
+      { id: "pin", title: "현재 동작 고정", prompt: "바꾸려는 코드의 현재 동작을 테스트로 고정한다.", x: 0, y: 0 },
+      { id: "reshape", title: "구조 변경", prompt: "동작을 바꾸지 않고 구조만 바꾼다. 한 번에 한 가지씩 옮긴다.", x: 240, y: 0 },
+      { id: "check", title: "동작 확인", prompt: "고정해 둔 테스트가 그대로 통과하는지 확인한다.", x: 480, y: 0 },
+      { id: "clean", title: "정리", prompt: "쓰이지 않게 된 코드와 임시 코드를 지운다.", x: 720, y: 0 },
+    ],
+    edges: [
+      { source: "pin", target: "reshape" },
+      { source: "reshape", target: "check" },
+      { source: "check", target: "clean" },
+    ],
+  },
+  "Ralph 루프": {
+    version: 1,
+    nodes: [
+      { id: "load", title: "계획·진행 기록 읽기", prompt: "작업 목록(PRD)과 진행 기록 파일을 읽는다. 이전 반복의 기억에 기대지 않고 파일에 적힌 상태만 믿는다.", x: 0, y: 240 },
+      { id: "pick", title: "다음 작업 하나 선택", prompt: "완료되지 않은 작업 중 우선순위가 가장 높은 것 하나만 고른다. 한 반복에서 여러 작업을 묶지 않는다.", x: 240, y: 240 },
+      { id: "implement", title: "구현", prompt: "고른 작업만 구현한다. 되돌아온 경우에는 직전 검증 실패를 고친다.", x: 480, y: 28 },
+      { id: "verify", title: "검증", prompt: "타입 검사, 린트, 테스트를 실행한다.", x: 720, y: 28 },
+      { id: "passed", kind: "condition", title: "검증 통과?", prompt: "실패가 하나도 없는지 판단한다.", x: 960, y: 0 },
+      { id: "commit", title: "커밋·기록 갱신", prompt: "변경을 커밋하고, 작업 목록에서 해당 작업을 완료로 표시하고, 다음 반복이 알아야 할 점을 진행 기록에 덧붙인다.", x: 1220, y: 28 },
+      { id: "done", kind: "condition", title: "남은 작업이 없는가?", prompt: "작업 목록의 모든 항목이 완료로 표시됐는지 판단한다.", x: 1460, y: 0 },
+      { id: "finish", title: "완료 선언", prompt: "모든 작업이 끝났음을 알리는 완료 신호(<promise>COMPLETE</promise>)를 출력하고 멈춘다.", x: 1720, y: 28 },
+    ],
+    edges: [
+      { source: "load", target: "pick" },
+      { source: "pick", target: "implement" },
+      { source: "implement", target: "verify" },
+      { source: "verify", target: "passed" },
+      { source: "passed", target: "commit", branch: "yes" },
+      { source: "passed", target: "implement", branch: "no", back: true },
+      { source: "commit", target: "done" },
+      { source: "done", target: "finish", branch: "yes" },
+      { source: "done", target: "load", branch: "no", back: true },
+    ],
+  },
+  "빈 문서": { version: 1, nodes: [], edges: [] },
+};

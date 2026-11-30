@@ -1,0 +1,149 @@
+import { Background, Controls, MarkerType, Panel, ReactFlow, ViewportPortal } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
+  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
+} from "lucide-react";
+import { Copy, FolderOpen, GitFork, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BendEdge, ConditionNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { useEditor } from "../../../features/edit-dag";
+import "./editor-page.css";
+
+const edgeOptions = { markerEnd: { type: MarkerType.ArrowClosed } };
+const deleteKeys = ["Backspace", "Delete"];
+const nodeTypes = { condition: ConditionNode };
+const edgeTypes = { bend: BendEdge };
+const alignButtons = [
+  ["left", "왼쪽 맞춤", AlignStartVertical],
+  ["center", "가로 가운데 맞춤", AlignCenterVertical],
+  ["right", "오른쪽 맞춤", AlignEndVertical],
+  ["top", "위쪽 맞춤", AlignStartHorizontal],
+  ["middle", "세로 가운데 맞춤", AlignCenterHorizontal],
+  ["bottom", "아래쪽 맞춤", AlignEndHorizontal],
+] as const;
+
+export function EditorPage() {
+  const editor = useEditor();
+  const [copied, setCopied] = useState(false);
+  const fileName = editor.path?.split(/[/\\]/).pop();
+
+  function onKeyboard(event: KeyboardEvent) {
+    if (event.isComposing || editor.pending || !(event.metaKey || event.ctrlKey)) return;
+    switch (event.key.toLowerCase()) {
+      case "o": event.preventDefault(); editor.open(); break;
+      case "s": event.preventDefault(); editor.save(); break;
+    }
+  }
+
+  useEffect(() => {
+    window.addEventListener("keydown", onKeyboard);
+    return () => window.removeEventListener("keydown", onKeyboard);
+  });
+
+  async function copyPrompt() {
+    await navigator.clipboard.writeText(editor.prompt);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <main className="editor">
+      <header className="editor-chrome">
+        <div className="editor-identity">
+          <Workflow size={19} />
+          <strong>DAG Editor</strong>
+          <span role="status">{editor.pending ? "파일 선택 대기 중…" : editor.dirty ? "저장하지 않은 변경 있음" : fileName ?? "새 문서"}</span>
+        </div>
+        <div className="editor-actions" role="group" aria-label="문서 작업">
+          <select
+            aria-label="템플릿에서 새로 만들기"
+            value=""
+            disabled={editor.pending}
+            onChange={(event) => editor.createFrom(event.target.value)}
+          >
+            <option value="" disabled>템플릿에서 새로 만들기</option>
+            {Object.keys(templates).map((name) => <option key={name}>{name}</option>)}
+          </select>
+          <button type="button" disabled={editor.pending} onClick={editor.open}><FolderOpen size={16} /> 열기</button>
+          <button type="button" disabled={editor.pending} onClick={editor.save}><Save size={16} /> 저장</button>
+          <span className="editor-divider" />
+          <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode()}><Plus size={16} /> 작업 추가</button>
+          <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("condition")}><GitFork size={16} /> 조건 추가</button>
+          <button type="button" onClick={editor.removeSelected} title="선택 항목 삭제 (Delete)"><Trash2 size={16} /> 삭제</button>
+        </div>
+      </header>
+      {editor.error && (
+        <div className="editor-error" role="alert">
+          <span>{editor.error}</span>
+          <button type="button" aria-label="오류 닫기" onClick={editor.clearError}><X size={16} /></button>
+        </div>
+      )}
+      <div className="editor-workspace">
+        <section className="editor-canvas" aria-label="DAG 캔버스">
+          <ReactFlow
+            key={editor.documentKey}
+            nodes={editor.nodes}
+            edges={editor.edges}
+            onNodesChange={editor.onNodesChange}
+            onEdgesChange={editor.onEdgesChange}
+            onConnect={editor.connect}
+            isValidConnection={editor.isValidConnection}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            defaultEdgeOptions={edgeOptions}
+            deleteKeyCode={deleteKeys}
+            minZoom={0.2}
+            fitView
+          >
+            <Background />
+            <Panel position="top-left" className="editor-align" role="group" aria-label="선택한 노드 정렬">
+              {alignButtons.map(([alignment, label, Icon]) => (
+                <button key={alignment} type="button" disabled={!editor.selected} aria-label={label} title={label} onClick={() => editor.align(alignment)}>
+                  <Icon size={16} />
+                </button>
+              ))}
+            </Panel>
+            <ViewportPortal>
+              {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
+              {editor.guides.y !== undefined && <div className="editor-guide" data-axis="y" style={{ top: editor.guides.y }} />}
+            </ViewportPortal>
+            <Controls />
+          </ReactFlow>
+        </section>
+        <aside className="editor-side">
+          <section aria-label="선택한 작업">
+            <h2>{editor.selected?.type === "condition" ? "선택한 조건" : "선택한 작업"}</h2>
+            {editor.selected ? (
+              <>
+                <label>
+                  제목
+                  <input
+                    value={editor.selected.data.label}
+                    maxLength={maxTitleLength}
+                    onChange={(event) => editor.updateSelected({ label: event.target.value })}
+                  />
+                </label>
+                <label>
+                  {editor.selected.type === "condition" ? "판단 기준" : "프롬프트"}
+                  <textarea
+                    value={editor.selected.data.prompt}
+                    maxLength={maxPromptLength}
+                    rows={7}
+                    onChange={(event) => editor.updateSelected({ prompt: event.target.value })}
+                  />
+                </label>
+              </>
+            ) : <p>캔버스에서 작업을 선택하면 제목과 프롬프트를 고칠 수 있습니다.</p>}
+          </section>
+          <section className="editor-output" aria-label="실행 프롬프트">
+            <h2>
+              실행 프롬프트
+              <button type="button" onClick={() => void copyPrompt()}><Copy size={14} /> {copied ? "복사됨" : "복사"}</button>
+            </h2>
+            <pre tabIndex={0}>{editor.prompt}</pre>
+          </section>
+        </aside>
+      </div>
+    </main>
+  );
+}
