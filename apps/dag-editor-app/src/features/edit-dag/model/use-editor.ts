@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, snapToGuides, type Alignment, type Guides,
   composePrompt, createsCycle, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
-  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode,
+  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
 
 const initial = fromDag(templates["기능 구현 (병렬 합류)"]);
@@ -27,7 +27,7 @@ export function useEditor() {
   const busy = useRef(false);
   const dropPosition = useRef<{ x: number; y: number } | null>(null);
   const forward = edges.filter((edge) => !edge.animated);
-  const allStep = edges.length > 0 && edges.every((edge) => edge.data?.step);
+  const commonShape = edges.every((edge) => edge.data?.shape === edges[0].data?.shape) ? edges[0]?.data?.shape : undefined;
   const dirty = snapshot !== saved;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -131,13 +131,18 @@ export function useEditor() {
       }
       onNodesChange(changes);
     },
-    rightAngle: (edges.some((edge) => edge.selected) ? edges.filter((edge) => edge.selected) : edges).every((edge) => edge.data?.step) && edges.length > 0,
-    /** Switches the selected lines, or all of them when none is selected, between curves and right angles. */
-    toggleRightAngle: () => setEdges((current) => {
-      const targets = current.some((edge) => edge.selected) ? current.filter((edge) => edge.selected) : current;
-      const step = !targets.every((edge) => edge.data?.step) || undefined;
-      return current.map((edge) => targets.includes(edge) ? { ...edge, data: { ...edge.data, step } } : edge);
+    /** Reshapes one line, or the whole selection when that line is part of it. */
+    setEdgeShape: (id: string, shape: EdgeShape | undefined) => setEdges((current) => {
+      const withSelection = current.find((edge) => edge.id === id)?.selected;
+      return current.map((edge) => edge.id === id || (withSelection && edge.selected)
+        ? { ...edge, data: { ...edge.data, shape } }
+        : edge);
     }),
+    /** Cuts one connection, or every selected one when that line is part of the selection. */
+    disconnect: (id: string) => {
+      const withSelection = edges.find((edge) => edge.id === id)?.selected;
+      void flow.deleteElements({ edges: edges.filter((edge) => edge.id === id || (withSelection && edge.selected)) });
+    },
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
     selected: nodes.find((node) => node.selected),
     prompt,
@@ -153,8 +158,8 @@ export function useEditor() {
     connect: ({ source, target, sourceHandle }: Connection) => setEdges((current) => addEdge(fromDag({
       version: 1,
       nodes: [],
-      // a new line follows the others when they are all right-angled
-      edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, step: allStep || undefined }],
+      // a new line takes the shape the others share
+      edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
     }).edges[0], current)),
     addNode: (kind?: "condition") => {
       if (nodes.length >= maxNodes) return;

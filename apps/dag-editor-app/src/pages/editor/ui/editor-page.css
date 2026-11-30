@@ -78,10 +78,25 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
   overflow-wrap: anywhere;
 }
 
-.editor-align { display: flex; align-items: center; gap: 4px; }
-.editor .editor-align button[aria-pressed="true"] { color: #fff8e8; background: #3a4f3e; }
+.editor-align { display: flex; gap: 4px; }
 .editor .editor-align button { width: 30px; height: 30px; padding: 0; justify-content: center; }
 /* shortcut: a 20,000px line stands in for an infinite one, compute it from the viewport if graphs ever span more */
 .editor-guide { position: absolute; background: #d9480f; pointer-events: none; }
 .editor-guide[data-axis="x"] { top: -10000px; width: 1px; height: 20000px; }
 .editor-guide[data-axis="y"] { left: -10000px; width: 20000px; height: 1px; }
+
+.editor-menu {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: 4px;
+  border: 1px solid #dcd8ca;
+  border-radius: 8px;
+  background: #fffdf6;
+  box-shadow: 0 6px 20px rgb(44 57 46 / .18);
+}
+.editor .editor-menu button { border: 0; background: transparent; justify-content: flex-start; }
+.editor .editor-menu button[aria-checked="true"] { color: #fff8e8; background: #3a4f3e; }
+.editor .editor-menu .editor-menu-cut { margin-top: 4px; border-top: 1px solid #e6e2d4; border-radius: 0 0 6px 6px; color: #9f4839; }

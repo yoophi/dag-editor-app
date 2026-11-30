@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { DagNode } from "./document";
-import { alignNodes, snapToGuides } from "./layout";
+import { alignNodes, snapToGuides, stepRoute } from "./layout";
 
 const node = (id: string, x: number, y: number, selected: boolean): DagNode => ({
   id, position: { x, y }, data: { label: id, prompt: "" }, selected, measured: { width: 100, height: 40 },
@@ -27,4 +27,23 @@ test("snapToGuides snaps only within the threshold and reports the guide", () =>
   expect(centres).toEqual({ position: { x: 400, y: 10 }, guides: { y: 20 } });
   expect(snapToGuides({ x: 96, y: 38, width: 100, height: 40 }, [other]).guides).toEqual({});
   expect(snapToGuides({ x: 520, y: 300, width: 100, height: 40 }, [other]).guides).toEqual({});
+});
+
+test("stepRoute turns only at right angles and follows a dragged corner", () => {
+  const rightAngled = (points: { x: number; y: number }[]) =>
+    points.every((point, index) => index === 0 || point.x === points[index - 1].x || point.y === points[index - 1].y);
+  const source = { x: 100, y: 50 };
+  for (const [target, down, via] of [
+    [{ x: 300, y: 120 }, false, undefined],
+    [{ x: 300, y: 120 }, false, { x: 180, y: 0 }],
+    [{ x: 300, y: 120 }, true, undefined],
+    [{ x: 0, y: 10 }, true, undefined],
+    [{ x: 0, y: 10 }, true, { x: -60, y: 200 }],
+  ] as const) {
+    expect(rightAngled([source, ...stepRoute(source, target, down, via), { x: target.x - 1, y: target.y }, target])).toBe(true);
+  }
+  expect(stepRoute(source, { x: 300, y: 120 }, false, { x: 180, y: 0 })[0]).toEqual({ x: 180, y: 50 });
+  // a loop back to an earlier node dips below both ends by default
+  expect(stepRoute(source, { x: 0, y: 10 }, true)[1]).toEqual({ x: -20, y: 80 });
+  expect(stepRoute(source, { x: 0, y: 10 }, true, { x: -60, y: 200 })).toEqual([{ x: 100, y: 200 }, { x: -60, y: 200 }, { x: -60, y: 10 }]);
 });

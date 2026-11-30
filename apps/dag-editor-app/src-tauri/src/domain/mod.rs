@@ -44,8 +44,15 @@ pub struct Edge {
     pub back: bool,
     /// Where the user dragged the line, as an (x, y) offset from the midpoint of its ends.
     pub bend: Option<(f64, f64)>,
-    /// Drawn with right-angle turns instead of a curve.
-    pub step: bool,
+    pub shape: Shape,
+}
+
+/// How a line is drawn. `Step` turns at right angles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    Curve,
+    Straight,
+    Step,
 }
 
 impl Dag {

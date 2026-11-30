@@ -49,3 +49,24 @@ export function snapToGuides(moving: Box, others: Box[], threshold = 6) {
   }
   return { position, guides };
 }
+
+type Point = { x: number; y: number };
+
+/**
+ * Corners of a right-angle line from `source` to `target`, which is always entered from its left.
+ * `down` is a line leaving a condition's 거짓 exit downwards. `via` is the corner the user dragged.
+ */
+// shortcut: a line leaving rightwards for a node behind it runs straight back across; give it the detour used for `down` if such lines become common
+export function stepRoute(source: Point, target: Point, down: boolean, via?: Point): Point[] {
+  if (!down) {
+    const x = via?.x ?? (source.x + target.x) / 2;
+    return [{ x, y: source.y }, { x, y: target.y }];
+  }
+  const entry = target.x - 20;
+  const corner = via ?? {
+    x: entry,
+    // a target below and to the right is reached with one turn; anything else loops underneath both ends
+    y: entry > source.x && target.y > source.y ? target.y : Math.max(source.y, target.y) + 30,
+  };
+  return [{ x: source.x, y: corner.y }, corner, { x: corner.x, y: target.y }];
+}

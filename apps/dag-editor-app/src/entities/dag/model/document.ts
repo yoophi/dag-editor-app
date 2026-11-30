@@ -3,15 +3,16 @@ import { Position, type Edge, type Node } from "@xyflow/react";
 export type DagNode = Node<{ label: string; prompt: string }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
-export type DagEdge = Edge<{ bend?: Point; step?: boolean }, "bend">;
+/** How a line is drawn; a curve when left out. `step` turns at right angles. */
+export type EdgeShape = "straight" | "step";
+export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape }, "bend">;
 
 export type Branch = "yes" | "no";
 export const branchLabels: Record<Branch, string> = { yes: "참", no: "거짓" };
 
 type Step = { id: string; kind?: "task" | "condition"; title: string; prompt: string; x: number; y: number };
-/** `step` draws the line with right-angle turns instead of a curve. */
 /** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
-type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; step?: boolean };
+type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape };
 export type Dag = { version: 1; nodes: Step[]; edges: Link[] };
 
 export const maxNodes = 1_000;
@@ -25,7 +26,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
       id: node.id, kind: node.type === "condition" ? "condition" : undefined, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.map(({ source, target, sourceHandle, animated, data }) => ({
-      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, step: data?.step || undefined,
+      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape,
     })),
   };
 }
@@ -41,8 +42,8 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       targetPosition: Position.Left,
     })),
     // React Flow's own `animated` (dashed) flag is what carries `back` on the canvas
-    edges: dag.edges.map(({ source, target, branch, back, bend, step }) => ({
-      id: `${source}->${target}`, type: "bend", data: { bend, step }, source, target, sourceHandle: branch, animated: back,
+    edges: dag.edges.map(({ source, target, branch, back, bend, shape }) => ({
+      id: `${source}->${target}`, type: "bend", data: { bend, shape }, source, target, sourceHandle: branch, animated: back,
       label: branch && branchLabels[branch] + (back ? " · 반복" : ""),
     })),
   };

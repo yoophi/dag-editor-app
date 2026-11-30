@@ -89,12 +89,13 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = JsonFileStore::new(directory.path().join("test.dag.json"));
         let mut document = parse(
-            r#"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","step":true},{"source":"b","target":"a","branch":"no","back":true,"bend":{"x":12.5,"y":-80}}]}"#,
+            r#"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","shape":"step"},{"source":"b","target":"a","branch":"no","back":true,"bend":{"x":12.5,"y":-80}}]}"#,
         );
 
         save_document(&store, &document).unwrap();
         assert_eq!(open_document(&store).unwrap(), document);
         document.nodes[1].title = "Updated".to_owned();
+        document.edges[0].shape = crate::domain::Shape::Straight;
         save_document(&store, &document).unwrap();
         assert_eq!(open_document(&store).unwrap(), document);
         assert_eq!(directory.path().read_dir().unwrap().count(), 1);
@@ -109,7 +110,7 @@ mod tests {
             r#"{"version":1,"nodes":[{"id":"a","title":"A","x":0,"y":0},{"id":"b","title":"B","x":0,"y":0},{"id":"c","title":"C","x":0,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c"}]}"#,
         );
         save_document(&store, &document).unwrap();
-        document.edges.push(crate::domain::Edge { source: "c".into(), target: "a".into(), branch: None, back: false, bend: None, step: false });
+        document.edges.push(crate::domain::Edge { source: "c".into(), target: "a".into(), branch: None, back: false, bend: None, shape: crate::domain::Shape::Curve });
 
         assert!(save_document(&store, &document).is_err());
         assert_eq!(open_document(&store).unwrap().edges.len(), 2);

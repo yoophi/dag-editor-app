@@ -1,4 +1,4 @@
-use crate::domain::{Branch, Dag, Edge, Kind, Node};
+use crate::domain::{Branch, Dag, Edge, Kind, Node, Shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -52,8 +52,24 @@ struct EdgeData {
     back: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bend: Option<PointData>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    step: bool,
+    #[serde(with = "ShapeData", default = "curve", skip_serializing_if = "is_curve")]
+    shape: Shape,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "Shape", rename_all = "lowercase")]
+enum ShapeData {
+    Curve,
+    Straight,
+    Step,
+}
+
+fn curve() -> Shape {
+    Shape::Curve
+}
+
+fn is_curve(shape: &Shape) -> bool {
+    *shape == Shape::Curve
 }
 
 #[derive(Deserialize, Serialize)]
@@ -87,7 +103,7 @@ impl From<DocumentData> for Dag {
                     branch: edge.branch.map(|branch| branch.0),
                     back: edge.back,
                     bend: edge.bend.map(|point| (point.x, point.y)),
-                    step: edge.step,
+                    shape: edge.shape,
                 })
                 .collect(),
         }
@@ -119,7 +135,7 @@ impl From<&Dag> for DocumentData {
                     branch: edge.branch.map(BranchValue),
                     back: edge.back,
                     bend: edge.bend.map(|(x, y)| PointData { x, y }),
-                    step: edge.step,
+                    shape: edge.shape,
                 })
                 .collect(),
         }

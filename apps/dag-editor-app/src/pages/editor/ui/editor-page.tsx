@@ -3,7 +3,7 @@ import "@xyflow/react/dist/style.css";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
 } from "lucide-react";
-import { Copy, CornerDownRight, FolderOpen, GitFork, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Spline, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, ConditionNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -21,10 +21,17 @@ const alignButtons = [
   ["middle", "세로 가운데 맞춤", AlignCenterHorizontal],
   ["bottom", "아래쪽 맞춤", AlignEndHorizontal],
 ] as const;
+const edgeShapes = [
+  [undefined, "곡선", Spline],
+  ["straight", "직선", Minus],
+  ["step", "직각", CornerDownRight],
+] as const;
 
 export function EditorPage() {
   const editor = useEditor();
   const [copied, setCopied] = useState(false);
+  const [edgeMenu, setEdgeMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const menuShape = editor.edges.find((edge) => edge.id === edgeMenu?.id)?.data?.shape;
   const fileName = editor.path?.split(/[/\\]/).pop();
 
   function onKeyboard(event: KeyboardEvent) {
@@ -92,6 +99,10 @@ export function EditorPage() {
             edgeTypes={edgeTypes}
             defaultEdgeOptions={edgeOptions}
             deleteKeyCode={deleteKeys}
+            onEdgeContextMenu={(event, edge) => {
+              event.preventDefault();
+              setEdgeMenu({ id: edge.id, x: event.clientX, y: event.clientY });
+            }}
             minZoom={0.2}
             fitView
           >
@@ -102,16 +113,6 @@ export function EditorPage() {
                   <Icon size={16} />
                 </button>
               ))}
-              <span className="editor-divider" />
-              <button
-                type="button"
-                aria-pressed={editor.rightAngle}
-                aria-label="직각 연결선"
-                title="선택한 선을 직각/곡선으로 전환 (선택이 없으면 전체)"
-                onClick={editor.toggleRightAngle}
-              >
-                <CornerDownRight size={16} />
-              </button>
             </Panel>
             <ViewportPortal>
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
@@ -119,6 +120,44 @@ export function EditorPage() {
             </ViewportPortal>
             <Controls />
           </ReactFlow>
+          {edgeMenu && (
+            <div
+              className="editor-menu"
+              role="menu"
+              aria-label="연결선 메뉴"
+              style={{ left: edgeMenu.x, top: edgeMenu.y }}
+              // WebKit does not focus a clicked button, which would blur the menu shut before the click lands
+              onMouseDown={(event) => event.preventDefault()}
+              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setEdgeMenu(null); }}
+              onKeyDown={(event) => {
+                const item = document.activeElement;
+                if (event.key === "Escape") setEdgeMenu(null);
+                else if (event.key === "ArrowDown") (item?.nextElementSibling as HTMLElement | null)?.focus();
+                else if (event.key === "ArrowUp") (item?.previousElementSibling as HTMLElement | null)?.focus();
+              }}
+            >
+              {edgeShapes.map(([shape, label, Icon]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={menuShape === shape}
+                  autoFocus={menuShape === shape}
+                  onClick={() => { editor.setEdgeShape(edgeMenu.id, shape); setEdgeMenu(null); }}
+                >
+                  <Icon size={15} /> {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                role="menuitem"
+                className="editor-menu-cut"
+                onClick={() => { editor.disconnect(edgeMenu.id); setEdgeMenu(null); }}
+              >
+                <Unlink size={15} /> 연결 끊기
+              </button>
+            </div>
+          )}
         </section>
         <aside className="editor-side">
           <section aria-label="선택한 작업">
