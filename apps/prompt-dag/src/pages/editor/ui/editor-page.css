@@ -125,9 +125,13 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor .react-flow__node-condition.selected { outline: none; }
 /* a node under the pointer shows what it is joined to: its lines go bold, and so do the nodes one line away */
 .editor .react-flow__edge:has([data-touching="true"]) .react-flow__edge-path { stroke: #1a192b; stroke-width: 3.5; }
-.editor .react-flow__node:has([data-near="true"]) { outline: 3px solid #1a192b; outline-offset: 2px; border-radius: 6px; }
-.editor .react-flow__node-condition:has([data-near="true"]) { outline: none; }
-.editor .condition-node[data-near="true"] polygon { stroke: #1a192b; stroke-width: 3.5; }
+/* (the node under the pointer itself is drawn the same way; a background block is not a step and stays as it is) */
+.editor .react-flow__node:has([data-near="true"]),
+.editor .react-flow__node:hover:not(.react-flow__node-block):not(.ghost-node) { outline: 3px solid #1a192b; outline-offset: 2px; border-radius: 6px; }
+.editor .react-flow__node-condition:has([data-near="true"]),
+.editor .react-flow__node-condition:hover { outline: none; }
+.editor .condition-node[data-near="true"] polygon,
+.editor .react-flow__node-condition:hover polygon { stroke: #1a192b; stroke-width: 3.5; }
 /* the line under the pointer stands out, so it can be told from its neighbours before it is clicked */
 .editor .react-flow__edge:hover .react-flow__edge-path { stroke: #1a192b; stroke-width: 3.5; }
 .editor .react-flow__edge.selected .react-flow__edge-path { stroke: #2563eb; stroke-width: 2.5; }
