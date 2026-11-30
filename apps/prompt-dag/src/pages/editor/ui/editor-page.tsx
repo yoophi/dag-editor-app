@@ -94,7 +94,7 @@ export function EditorPage() {
       <header className="editor-chrome">
         <div className="editor-identity">
           <Workflow size={19} />
-          <strong>DAG Editor</strong>
+          <strong>PromptDAG</strong>
           <span role="status">{editor.pending ? "파일 선택 대기 중…" : editor.dirty ? "저장하지 않은 변경 있음" : fileName ?? "새 문서"}</span>
         </div>
         <div className="editor-actions" role="group" aria-label="문서 작업">

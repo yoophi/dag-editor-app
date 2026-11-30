@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DAG Editor",
+  "productName": "PromptDAG",
   "version": "0.1.0",
-  "identifier": "com.yoophi.dag-editor-app",
+  "identifier": "com.yoophi.prompt-dag",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:1427",
@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "DAG Editor", "width": 1320, "height": 840, "minWidth": 900, "minHeight": 560 }
+      { "title": "PromptDAG", "width": 1320, "height": 840, "minWidth": 900, "minHeight": 560 }
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"

@@ -1,7 +1,7 @@
 [package]
-name = "dag-editor-app"
+name = "prompt-dag"
 version = "0.1.0"
-description = "A DAG editor for agentic coding prompts"
+description = "Draw agentic coding prompts as a DAG and compose the prompt to run"
 edition = "2021"
 
 [build-dependencies]
