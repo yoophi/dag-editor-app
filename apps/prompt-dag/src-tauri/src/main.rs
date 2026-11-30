@@ -101,6 +101,8 @@ fn main() {
             inbound::save_dag,
             inbound::live_dag,
             inbound::sync_dag,
+            inbound::get_run_state,
+            inbound::set_run_mode,
             inbound::templates
         ])
         .run(tauri::generate_context!())

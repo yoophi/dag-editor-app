@@ -13,7 +13,7 @@ use axum::{
 use serde_json::{json, Value};
 
 use crate::{
-    application::{DocumentWindows, LiveDag},
+    application::{DocumentWindows, LiveDag, RunReport},
     domain::Dag,
     infrastructure::DocumentData,
 };
@@ -189,6 +189,21 @@ fn tools() -> Value {
             }
         }
         ,{
+            "name": "set_run_mode",
+            "description": "Start or end a transient run in this window. Structure is locked while active; end the run to clear failure and branch annotations.",
+            "inputSchema": {"type":"object","required":["active"],"properties":{"active":{"type":"boolean"}}}
+        },
+        {
+            "name": "report_run",
+            "description": "Report a failed step with reason, or a condition exit with branch and optional loop iteration, during a run. Send just node to clear both annotations before retrying.",
+            "inputSchema": {"type":"object","required":["node"],"properties":{
+                "node":{"type":"string","description":"Top-level step ID"},
+                "reason":{"type":"string","minLength":1},
+                "branch":{"enum":["then","else"]},
+                "iteration":{"type":"integer","minimum":1}
+            }}
+        },
+        {
             "name": "get_instructions",
             "description": "How to use these tools well: when to read first, how to write tasks, conditions, loops and context notes, and how to lay nodes out. Call it for your chosen window before reading or editing the document.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -257,8 +272,20 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
             }
             Ok(live.read(|state| {
                 let prompt = state.prompts.get(format).map_or("", String::as_str);
-                json!({ "dag": DocumentData::from(&state.dag), "prompt": prompt }).to_string()
+                json!({ "dag": DocumentData::from(&state.dag), "prompt": prompt, "runState": state.run }).to_string()
             }))
+        }
+        "set_run_mode" => {
+            let active = arguments["active"]
+                .as_bool()
+                .ok_or("active must be a boolean")?;
+            Ok(json!(live.set_run_mode(active)).to_string())
+        }
+        "report_run" => {
+            let report: RunReport =
+                serde_json::from_value(arguments.clone()).map_err(|error| error.to_string())?;
+            live.report_run(report)?;
+            Ok("ok: run updated".into())
         }
         "set_dag" => {
             let document: DocumentData =
@@ -273,7 +300,7 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
             Ok(summary)
         }
         "get_instructions" => Ok(guide().to_owned()),
-        "add_node" => edit(live, |document| {
+        "add_node" => edit(live, false, |document| {
             let mut node = arguments.clone();
             let nodes = document["nodes"].as_array().cloned().unwrap_or_default();
             let after = node
@@ -323,25 +350,30 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
             }
             Ok(format!("ok: added node {id}"))
         }),
-        "update_node" => edit(live, |document| {
-            let id = &arguments["id"];
-            let node = document["nodes"]
-                .as_array_mut()
-                .and_then(|nodes| nodes.iter_mut().find(|node| &node["id"] == id))
-                .ok_or(format!("no node {id}"))?;
-            for (field, value) in arguments.as_object().into_iter().flatten() {
-                node[field] = value.clone();
-            }
-            Ok(format!("ok: updated node {id}"))
-        }),
-        "connect" => edit(live, |document| {
+        "update_node" => {
+            let status_only = arguments.as_object().is_some_and(|fields| {
+                fields.len() == 2 && fields.contains_key("id") && fields.contains_key("status")
+            });
+            edit(live, status_only, |document| {
+                let id = &arguments["id"];
+                let node = document["nodes"]
+                    .as_array_mut()
+                    .and_then(|nodes| nodes.iter_mut().find(|node| &node["id"] == id))
+                    .ok_or(format!("no node {id}"))?;
+                for (field, value) in arguments.as_object().into_iter().flatten() {
+                    node[field] = value.clone();
+                }
+                Ok(format!("ok: updated node {id}"))
+            })
+        }
+        "connect" => edit(live, false, |document| {
             push(document, "edges", arguments.clone());
             Ok(format!(
                 "ok: connected {} to {}",
                 arguments["source"], arguments["target"]
             ))
         }),
-        "remove" => edit(live, |document| {
+        "remove" => edit(live, false, |document| {
             let (node, source, target) = (
                 &arguments["node"],
                 &arguments["source"],
@@ -381,10 +413,11 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
 /// A change that leaves the DAG invalid is refused and nothing moves.
 fn edit(
     live: &LiveDag,
+    status_only: bool,
     change: impl FnOnce(&mut Value) -> Result<String, String>,
 ) -> Result<String, String> {
     let mut summary = String::new();
-    live.edit(|current| {
+    live.edit(status_only, |current| {
         let mut document =
             serde_json::to_value(DocumentData::from(current)).map_err(|error| error.to_string())?;
         summary = change(&mut document)?;
@@ -506,6 +539,7 @@ mod tests {
     static NOTIFIED: AtomicUsize = AtomicUsize::new(0);
     struct Count;
     impl DagNotifier for Count {
+        fn run_changed(&self, _: &crate::application::RunState) {}
         fn replaced(&self, _: &Dag, _: u64) {
             NOTIFIED.fetch_add(1, Ordering::SeqCst);
         }
@@ -679,6 +713,121 @@ mod tests {
     }
 
     #[test]
+    fn run_annotations_lock_one_window_and_never_enter_the_document() {
+        struct Silent;
+        impl DagNotifier for Silent {
+            fn replaced(&self, _: &Dag, _: u64) {}
+            fn run_changed(&self, _: &crate::application::RunState) {}
+        }
+        let windows = Arc::new(DocumentWindows::default());
+        let id = windows.register(|_| Box::new(Silent));
+        let other = windows.register(|_| Box::new(Silent));
+        let server = WindowTools {
+            windows: windows.clone(),
+            open: Box::new(|| unreachable!()),
+        };
+        let invoke = |name, mut args: Value| {
+            args["window"] = json!(&id);
+            tool(&server, name, args)
+        };
+        let read = || {
+            let reply = invoke("get_dag", json!({}));
+            serde_json::from_str::<Value>(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let graph = json!({
+            "nodes":[{"id":"T-1","title":"Build","x":0,"y":0},{"id":"ok","title":"Passed?","kind":"condition","x":240,"y":0},
+                     {"id":"end","title":"Ship","x":480,"y":0}],
+            "edges":[{"source":"T-1","target":"ok"},{"source":"ok","target":"end","branch":"then"},
+                     {"source":"ok","target":"T-1","branch":"else","back":true,"maxLoops":3}]
+        });
+        assert_eq!(invoke("set_dag", graph.clone())["isError"], false);
+        assert_eq!(
+            invoke("report_run", json!({"node":"T-1","reason":"build failed"}))["isError"],
+            true
+        );
+        let before = read()["dag"].clone();
+        assert_eq!(
+            invoke("set_run_mode", json!({"active":true}))["isError"],
+            false
+        );
+        assert_eq!(
+            invoke("report_run", json!({"node":"T-1","reason":"build failed"}))["isError"],
+            false
+        );
+        assert_eq!(
+            invoke(
+                "report_run",
+                json!({"node":"ok","branch":"else","iteration":2})
+            )["isError"],
+            false
+        );
+        for invalid in [
+            json!({"node":"missing","reason":"failure"}),
+            json!({"node":"T-1","branch":"then"}),
+            json!({"node":"ok","branch":"then","iteration":1}),
+            json!({"node":"ok","branch":"else","iteration":0}),
+            json!({"node":"ok","branch":"else","iteration":4}),
+            json!({"node":"ok","reason":" "}),
+            json!({"node":"ok","iteration":1}),
+        ] {
+            assert_eq!(invoke("report_run", invalid)["isError"], true);
+        }
+        for (name, args) in [
+            ("set_dag", graph),
+            ("add_node", json!({"title":"New"})),
+            (
+                "update_node",
+                json!({"id":"T-1","title":"Renamed","status":"doing"}),
+            ),
+            ("connect", json!({"source":"T-1","target":"end"})),
+            ("remove", json!({"node":"end"})),
+        ] {
+            assert_eq!(invoke(name, args)["isError"], true);
+        }
+        invoke("set_run_mode", json!({"active":true}));
+        let shown = read();
+        assert_eq!(shown["dag"], before);
+        assert_eq!(
+            shown["runState"],
+            json!({"active":true,"failures":{"T-1":"build failed"},"branches":{"ok":{"branch":"else","iteration":2}}})
+        );
+        assert_eq!(
+            tool(
+                &server,
+                "set_dag",
+                json!({"window":other,"nodes":[],"edges":[]})
+            )["isError"],
+            false
+        );
+        assert_eq!(
+            invoke("update_node", json!({"id":"T-1","status":"doing"}))["isError"],
+            false
+        );
+        assert_eq!(read()["dag"]["nodes"][0]["status"], "doing");
+
+        let window = windows.get(&id).unwrap();
+        let (mut view, rev) = window.read(|state| (state.dag.clone(), state.revision));
+        view.serial = Some(1); // the webview remembers the T-1 it just received
+        view.nodes[0].status = crate::domain::Status::Done;
+        window
+            .sync(view.clone(), Default::default(), None, rev)
+            .unwrap();
+        assert_eq!(read()["dag"]["nodes"][0]["status"], "done");
+        view.nodes[0].title = "stale edit".into();
+        assert!(window.sync(view, Default::default(), None, rev).is_err());
+        assert_eq!(read()["dag"]["nodes"][0]["title"], "Build");
+
+        invoke("report_run", json!({"node":"T-1"}));
+        assert_eq!(read()["runState"]["failures"], json!({}));
+        invoke("set_run_mode", json!({"active":false}));
+        assert_eq!(
+            read()["runState"],
+            json!({"active":false,"failures":{},"branches":{}})
+        );
+        assert_eq!(invoke("remove", json!({"node":"end"}))["isError"], false);
+    }
+
+    #[test]
     fn mcp_flow() {
         let live = server();
         let init = rpc(&live, &json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
@@ -699,7 +848,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            9
+            11
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]
@@ -719,7 +868,7 @@ mod tests {
         );
         assert_eq!(
             read(&live),
-            json!({ "dag": { "version": 2, "nodes": [], "edges": [] }, "prompt": "" })
+            json!({ "dag": { "version": 2, "nodes": [], "edges": [] }, "prompt": "", "runState":{"active":false,"branches":{},"failures":{}} })
         );
 
         let loop_dag = json!({
@@ -772,7 +921,10 @@ mod tests {
         let asked = |format: &str| tool(&live, "get_dag", json!({ "format": format }));
         let text = |result: Value| result["content"][0]["text"].as_str().unwrap().to_owned();
         assert!(text(asked("xml")).contains("<task id=1/>"));
-        assert!(text(asked("checklist")).ends_with("\"prompt\":\"\"}"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&text(asked("checklist"))).unwrap()["prompt"],
+            ""
+        );
         assert_eq!(asked("yaml")["isError"], true);
         let shown = read(&live);
         assert_eq!(

@@ -1,9 +1,10 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, type NodeChange } from "@xyflow/react";
+import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, type EdgeChange, type NodeChange } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
+  emptyRun, visibleRun, getRunState, onRunState, setRunMode,
   boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type Status,
 } from "../../../entities/dag";
@@ -18,6 +19,10 @@ export function useEditor() {
   // `view` is what the canvas shows: the whole DAG, or one sub DAG being edited on its own.
   // `stack` remembers the DAGs it was entered from, so `dag` is always the whole document.
   const [stack, setStack] = useState<{ parent: Dag; id: string }[]>([]);
+  const currentNodes = useRef(nodes);
+  currentNodes.current = nodes;
+  const currentStack = useRef(stack);
+  currentStack.current = stack;
   const view = useMemo(() => toDag(nodes, edges), [nodes, edges]);
   // the highest T-n number given out so far; it only grows, so a deleted step's id is never reused
   const [serial, setSerial] = useState(() => lastSerial(starter));
@@ -42,6 +47,33 @@ export function useEditor() {
   const [revision, setRevision] = useState(0);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [run, setRun] = useState(emptyRun);
+  const [switchingRun, setSwitchingRun] = useState(false);
+  const runEvents = useRef(0);
+  const runLock = useRef(false);
+  const locked = run.active || switchingRun;
+  runLock.current = locked;
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    const initialEvents = runEvents.current;
+    const stop = onRunState((state) => {
+      if (disposed) return;
+      runEvents.current++;
+      runLock.current = state.active;
+      setRun(state);
+    });
+    void stop.then(() => getRunState()).then((state) => {
+      if (!disposed && runEvents.current === initialEvents) {
+        runLock.current = state.active;
+        setRun(state);
+      }
+    }).catch((cause: unknown) => { if (!disposed) setError(String(cause)); });
+    return () => {
+      disposed = true;
+      void stop.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }, []);
   // the starter until the app's template files are read; outside the app (a browser) it stays that way
   const [templates, setTemplates] = useState<Record<string, Dag>>({ [starterName]: starter, "빈 문서": blank });
   useEffect(() => {
@@ -90,7 +122,22 @@ export function useEditor() {
       latestRevision = revision;
       const next = fromDag(document);
       const changed = changedNodes(latest.current, toDag(next.nodes, next.edges));
-      show(document, []);
+      if (runLock.current) {
+        // Keep the user's viewport, selection and nested location while a running step changes status.
+        let inner = document;
+        const frames: typeof stack = [];
+        for (const { id } of currentStack.current) {
+          const child = inner.nodes.find((node) => node.id === id)?.dag;
+          if (!child) break;
+          frames.push({ parent: inner, id });
+          inner = child;
+        }
+        const selectedIds = new Set(currentNodes.current.filter((node) => node.selected).map((node) => node.id));
+        show(inner, frames, false);
+        setNodes((updated) => updated.map((node) => selectedIds.has(node.id) ? { ...node, selected: true } : node));
+      } else {
+        show(document, []);
+      }
       setRevision(revision);
       setNotice(`에이전트가 캔버스를 바꿨습니다 (노드 ${changed}개 변경).`);
     });
@@ -167,6 +214,7 @@ export function useEditor() {
 
   /** Steps the document back (`undo`) or forward again. */
   function travel(undo: boolean) {
+    if (runLock.current) return;
     const record = history.current;
     const [from, to] = undo ? [record.past, record.future] : [record.future, record.past];
     const now = { view, stack, key: snapshot };
@@ -193,7 +241,7 @@ export function useEditor() {
   }
 
   function canReplace() {
-    return !busy.current && (!dirty || window.confirm("저장하지 않은 변경 사항을 버릴까요?"));
+    return !runLock.current && !busy.current && (!dirty || window.confirm("저장하지 않은 변경 사항을 버릴까요?"));
   }
 
   async function runFileAction(action: () => Promise<void>) {
@@ -218,9 +266,33 @@ export function useEditor() {
   }
 
   return {
-    nodes, edges, onEdgesChange, documentKey, guides,
+    nodes, edges, documentKey, guides, locked, switchingRun,
+    run: visibleRun(run, stack.length > 0),
+    toggleRun: async () => {
+      if (switchingRun || busy.current || (isTauri() && !linked)) return;
+      const before = runEvents.current;
+      runLock.current = true;
+      setSwitchingRun(true);
+      try {
+        if (isTauri() && !run.active) await syncDocument(dag, prompts, path, revision);
+        const state = isTauri() ? await setRunMode(!run.active) : { ...emptyRun, active: !run.active };
+        if (runEvents.current === before) setRun(state);
+      } catch (cause) {
+        setError(String(cause));
+      } finally {
+        setSwitchingRun(false);
+      }
+    },
+    canToggleRun: !switchingRun && !pending && (!isTauri() || linked),
+    onEdgesChange: (changes: EdgeChange<DagEdge>[]) => onEdgesChange(runLock.current
+      ? changes.filter((change) => change.type === "select") : changes),
     // while one node is dragged, pull it onto nearby alignment lines and show them
     onNodesChange: (changes: NodeChange<DagNode>[]) => {
+      if (runLock.current) {
+        onNodesChange(changes.filter((change) => change.type === "select" ||
+          (change.type === "dimensions" && !change.setAttributes && !change.resizing)));
+        return;
+      }
       const [change] = changes;
       const moving = change?.type === "position" && nodes.find((node) => node.id === change.id);
       if (changes.length === 1 && change.type === "position" && change.dragging && change.position && moving) {
@@ -330,6 +402,7 @@ export function useEditor() {
     }),
     /** Gives the selected node another id. False when the id is empty or already taken. */
     renameSelected: (to: string) => {
+      if (runLock.current) return false;
       const from = nodes.find((node) => node.selected)?.id;
       const renamed = from === undefined ? null : renameNode(view, from, to.trim());
       if (!renamed) return false;
@@ -367,8 +440,8 @@ export function useEditor() {
       setNodes((current) => current.map((node) => ({ ...node, selected: on && node.selectable !== false })));
       setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
     },
-    canUndo: steps.undo > 0 || (history.current.present !== null && history.current.present.key !== snapshot),
-    canRedo: steps.redo > 0,
+    canUndo: !locked && (steps.undo > 0 || (history.current.present !== null && history.current.present.key !== snapshot)),
+    canRedo: !locked && steps.redo > 0,
     undo: () => travel(true),
     redo: () => travel(false),
     canDistribute: nodes.filter((node) => node.selected).length > 2,
@@ -376,7 +449,7 @@ export function useEditor() {
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
     selected: nodes.find((node) => node.selected),
     prompts,
-    canAddNode: nodes.length < maxNodes,
+    canAddNode: !locked && nodes.length < maxNodes,
     clearError: () => setError(null),
     notice,
     clearNotice: () => setNotice(null),
@@ -384,17 +457,17 @@ export function useEditor() {
     // one edge per node pair: a condition's 참 and 거짓 cannot both point at the same target
     // only a condition branch may close a cycle; it then becomes a loop (back) edge
     isValidConnection: ({ source, target, sourceHandle }: Connection | DagEdge) =>
-      source !== target &&
+      !runLock.current && source !== target &&
       !edges.some((edge) => edge.source === source && edge.target === target) &&
       (!!sourceHandle || !createsCycle(forward, source, target)),
-    connect: ({ source, target, sourceHandle }: Connection) => setEdges((current) => addEdge(fromDag({
+    connect: ({ source, target, sourceHandle }: Connection) => !runLock.current && setEdges((current) => addEdge(fromDag({
       version: 2,
       nodes: [],
       // a new line takes the shape the others share
       edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
     }).edges[0], current)),
     addNode: (kind?: "condition" | "context") => {
-      if (nodes.length >= maxNodes) return;
+      if (runLock.current || nodes.length >= maxNodes) return;
       const offset = (nodes.length % 8) * 24; // keeps consecutive new nodes from stacking exactly
       const position = flow.screenToFlowPosition({ x: window.innerWidth / 2 - 200 + offset, y: window.innerHeight / 2 + offset });
       setSerial(serial + 1);
@@ -403,7 +476,7 @@ export function useEditor() {
         { ...fromDag({ version: 2, nodes: [{ id: `T-${serial + 1}`, kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
       ]);
     },
-    removeSelected: () => void flow.deleteElements({
+    removeSelected: () => !runLock.current && void flow.deleteElements({
       nodes: nodes.filter((node) => node.selected),
       edges: edges.filter((edge) => edge.selected),
     }),
@@ -412,7 +485,7 @@ export function useEditor() {
     open: () => {
       if (canReplace()) void runFileAction(async () => {
         const opened = await openDocument();
-        if (opened) replace(opened.document, opened.path);
+        if (opened && !runLock.current) replace(opened.document, opened.path);
       });
     },
     save: () => {

@@ -1,7 +1,7 @@
 pub mod mcp_http;
 
 use crate::{
-    application::{open_document, save_document, DocumentWindows, Prompts},
+    application::{open_document, save_document, DocumentWindows, Prompts, RunState},
     domain::Dag,
     infrastructure::{templates, DocumentData, FileStore},
 };
@@ -121,6 +121,23 @@ pub fn sync_dag(
     windows
         .get(window.label())?
         .sync(Dag::from(document), prompts, path, revision)
+}
+
+#[tauri::command]
+pub fn get_run_state(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<Arc<DocumentWindows>>,
+) -> Result<RunState, String> {
+    Ok(windows.get(window.label())?.read(|state| state.run.clone()))
+}
+
+#[tauri::command]
+pub fn set_run_mode(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<Arc<DocumentWindows>>,
+    active: bool,
+) -> Result<RunState, String> {
+    Ok(windows.get(window.label())?.set_run_mode(active))
 }
 
 #[derive(Serialize)]

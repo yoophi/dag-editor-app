@@ -3,7 +3,7 @@ pub mod templates;
 pub use document_data::DocumentData;
 
 use crate::{
-    application::{DagNotifier, DocumentStore},
+    application::{DagNotifier, DocumentStore, RunState},
     domain::Dag,
 };
 use std::{
@@ -28,6 +28,14 @@ pub struct AgentDocument {
 }
 
 impl DagNotifier for TauriNotifier {
+    fn run_changed(&self, run: &RunState) {
+        let _ = self.app.emit_to(
+            tauri::EventTarget::webview_window(self.window.clone()),
+            "run-state",
+            run,
+        );
+    }
+
     fn replaced(&self, document: &Dag, revision: u64) {
         let _ = self.app.emit_to(
             tauri::EventTarget::webview_window(self.window.clone()),

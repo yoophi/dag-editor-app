@@ -2,6 +2,7 @@ import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Check, Play, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
 import { ends, sizes, summarize, type Dag, type DagNode } from "../model/document";
+import { NodeFailure } from "./run-report";
 import { useNeighbourColor } from "./hovered";
 import "./subdag-node.css";
 
@@ -18,6 +19,7 @@ export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
   return (
     <div className="subdag-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} style={{ background: hoverColor ?? data.color }}>
       <Handle type="target" position={Position.Left} />
+      <NodeFailure id={id} />
       <span className="node-id">{id}</span>
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
       {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}

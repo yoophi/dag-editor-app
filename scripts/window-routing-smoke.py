@@ -46,3 +46,20 @@ for window in windows:
     result = json.loads(call("get_dag", {"window": window["id"]}))
     assert result["dag"]["nodes"][0]["title"] == f"plan for {window['id']}", result
 print("Verified concurrent writes, per-window prompts and rejection of ambiguous edits")
+
+# Both windows have a node called "work". A run and its structural lock belong to just one.
+first, second = ({"window": window} for window in ids)
+call("set_run_mode", {**first, "active": True})
+call("report_run", {**first, "node": "work", "reason": "Build failed"})
+failure = json.loads(call("get_dag", first))
+assert failure["runState"]["failures"] == {"work": "Build failed"}, failure
+assert "runState" not in failure["dag"] and "reason" not in failure["dag"]["nodes"][0]
+call("remove", {**first, "node": "work"}, expect_error=True)
+other_state = json.loads(call("get_dag", second))["runState"]
+assert not other_state["active"] and not other_state["failures"], other_state
+call("add_node", {**second, "id": "new", "title": "Another step"})
+call("set_run_mode", {**first, "active": False})
+after = json.loads(call("get_dag", first))
+assert not after["runState"]["active"] and not after["runState"]["failures"], after
+assert after["dag"] == failure["dag"]
+print("Verified isolated run reports and structure locking")

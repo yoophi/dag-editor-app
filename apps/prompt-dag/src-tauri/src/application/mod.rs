@@ -1,3 +1,6 @@
+mod run;
+pub use run::{RunReport, RunState};
+
 use crate::domain::Dag;
 use std::{
     collections::BTreeMap,
@@ -23,6 +26,7 @@ pub fn save_document(store: &impl DocumentStore, document: &Dag) -> Result<(), S
 // outbound port: tells the webview that an agent replaced the DAG
 pub trait DagNotifier: Send + Sync {
     fn replaced(&self, document: &Dag, revision: u64);
+    fn run_changed(&self, run: &RunState);
 }
 
 /// The execution prompt in each format the webview composes, keyed by the format's name.
@@ -36,6 +40,7 @@ pub struct LiveDag {
 
 pub struct WindowDocument {
     pub dag: Dag,
+    pub run: RunState,
     pub prompts: Prompts,
     pub path: Option<String>,
     /// Advances on agent edits, so delayed webview syncs cannot undo an edit made during startup.
@@ -48,6 +53,7 @@ impl LiveDag {
         Self {
             state: Mutex::new(WindowDocument {
                 dag: Dag::empty(),
+                run: RunState::default(),
                 prompts: Prompts::new(),
                 revision: 0,
                 initialized: false,
@@ -59,12 +65,21 @@ impl LiveDag {
 
     /// An agent replaces the DAG. The prompts stay empty until the webview recomposes them and syncs back.
     pub fn replace(&self, document: Dag) -> Result<(), String> {
-        self.edit(|_| Ok(document))
+        self.edit(false, |_| Ok(document))
     }
 
     /// An agent changes part of the DAG: `change` gets the current one and returns the next, all under one lock.
-    pub fn edit(&self, change: impl FnOnce(&Dag) -> Result<Dag, String>) -> Result<(), String> {
+    pub fn edit(
+        &self,
+        status_only: bool,
+        change: impl FnOnce(&Dag) -> Result<Dag, String>,
+    ) -> Result<(), String> {
         let mut state = self.state.lock().unwrap();
+        if state.run.active && !status_only {
+            return Err(
+                "Structure is locked in run mode. End the run before editing the DAG.".into(),
+            );
+        }
         let next = change(&state.dag)?;
         next.validate()?;
         state.dag = next;
@@ -86,11 +101,38 @@ impl LiveDag {
         document.validate()?;
         let mut state = self.state.lock().unwrap();
         if revision == state.revision {
+            // A pending drag, input or undo can reach Rust after an agent started the run.
+            // Restore the locked document; a newer revision prevents the stale view from syncing again.
+            if state.run.active && document != state.dag && !state.dag.permits_run_sync(&document) {
+                state.revision += 1;
+                self.notifier.replaced(&state.dag, state.revision);
+                return Err("Structure is locked in run mode.".into());
+            }
             state.dag = document;
             state.prompts = prompts;
             state.path = path;
             state.initialized = true;
         }
+        Ok(())
+    }
+
+    pub fn set_run_mode(&self, active: bool) -> RunState {
+        let mut state = self.state.lock().unwrap();
+        if state.run.active != active {
+            state.run = RunState {
+                active,
+                ..Default::default()
+            };
+            self.notifier.run_changed(&state.run);
+        }
+        state.run.clone()
+    }
+
+    pub fn report_run(&self, report: RunReport) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        let WindowDocument { dag, run, .. } = &mut *state;
+        run.report(dag, report)?;
+        self.notifier.run_changed(run);
         Ok(())
     }
 
@@ -171,6 +213,7 @@ mod window_tests {
     struct Silent;
     impl DagNotifier for Silent {
         fn replaced(&self, _: &Dag, _: u64) {}
+        fn run_changed(&self, _: &RunState) {}
     }
 
     #[test]

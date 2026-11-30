@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import type { RunState } from "../model/run-state";
 import type { Dag } from "../model/document";
 
 export function openDocument() {
@@ -30,4 +31,16 @@ export function onAgentDocument(apply: (change: AgentDocument) => void) {
 /** The templates a new document can start from: the ones shipped with the app, then the user's own folder. */
 export function listTemplates() {
   return invoke<{ name: string; document: Dag }[]>("templates");
+}
+
+export function getRunState() {
+  return invoke<RunState>("get_run_state");
+}
+
+export function setRunMode(active: boolean) {
+  return invoke<RunState>("set_run_mode", { active });
+}
+
+export function onRunState(apply: (state: RunState) => void) {
+  return getCurrentWebviewWindow().listen<RunState>("run-state", (event) => apply(event.payload));
 }

@@ -1,4 +1,6 @@
-export { listTemplates, liveDocument, onAgentDocument, openDocument, saveDocument, syncDocument } from "./api/documents";
+export { CanvasRun } from "./ui/run-report";
+export { emptyRun, reportFor, visibleRun } from "./model/run-state";
+export { getRunState, setRunMode, onRunState, listTemplates, liveDocument, onAgentDocument, openDocument, saveDocument, syncDocument } from "./api/documents";
 export { alignNodes, boxOf, distributeNodes, snapToGuides, stepRoute, type Alignment, type Guides } from "./model/layout";
 export { BendEdge } from "./ui/bend-edge";
 export { BlockNode } from "./ui/block-node";

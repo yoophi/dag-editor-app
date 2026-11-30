@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -64,6 +64,9 @@ export function EditorPage() {
   const menuShape = menuEdge?.data?.shape;
   const menuNode = editor.nodes.find((node) => node.id === menu?.node);
   const menuKind = menuNode?.type ?? "task";
+  const failure = selectedId && reportFor(editor.run.failures, selectedId);
+  const branch = selectedId ? reportFor(editor.run.branches, selectedId) : undefined;
+  useEffect(() => { setMenu(null); }, [editor.locked]);
   const fileName = editor.path?.split(/[/\\]/).pop();
 
   function onKeyboard(event: KeyboardEvent) {
@@ -121,13 +124,13 @@ export function EditorPage() {
           <select
             aria-label="템플릿에서 새로 만들기"
             value=""
-            disabled={editor.pending}
+            disabled={editor.pending || editor.locked}
             onChange={(event) => editor.createFrom(event.target.value)}
           >
             <option value="" disabled>템플릿에서 새로 만들기</option>
             {editor.templateNames.map((name) => <option key={name}>{name}</option>)}
           </select>
-          <button type="button" disabled={editor.pending} onClick={editor.open}><FolderOpen size={16} /> 열기</button>
+          <button type="button" disabled={editor.pending || editor.locked} onClick={editor.open}><FolderOpen size={16} /> 열기</button>
           <button type="button" disabled={editor.pending} onClick={editor.save}><Save size={16} /> 저장</button>
           <span className="editor-divider" />
           <button type="button" disabled={!editor.canUndo} aria-label="실행 취소" title="실행 취소 (Cmd+Z)" onClick={editor.undo}><Undo2 size={16} /></button>
@@ -136,7 +139,7 @@ export function EditorPage() {
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode()}><Plus size={16} /> 작업 추가</button>
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("condition")}><GitFork size={16} /> 조건 추가</button>
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("context")}><StickyNote size={16} /> 컨텍스트 추가</button>
-          <button type="button" onClick={editor.removeSelected} title="선택 항목 삭제 (Delete)"><Trash2 size={16} /> 삭제</button>
+          <button type="button" disabled={editor.locked} onClick={editor.removeSelected} title="선택 항목 삭제 (Delete)"><Trash2 size={16} /> 삭제</button>
         </div>
       </header>
       {editor.error && (
@@ -148,12 +151,13 @@ export function EditorPage() {
       {editor.notice && (
         <div className="editor-error editor-notice" role="status">
           <span>{editor.notice}</span>
-          <button type="button" onClick={() => { editor.undo(); editor.clearNotice(); }}><Undo2 size={15} /> 되돌리기</button>
+          <button type="button" disabled={editor.locked} onClick={() => { editor.undo(); editor.clearNotice(); }}><Undo2 size={15} /> 되돌리기</button>
           <button type="button" aria-label="알림 닫기" onClick={editor.clearNotice}><X size={16} /></button>
         </div>
       )}
       <div className="editor-workspace">
         <section className="editor-canvas" aria-label="DAG 캔버스" data-done-view={doneView}>
+          <CanvasRun.Provider value={editor.run}>
           <HoveredNode.Provider value={hovered}>
           <SubdagsExpanded.Provider value={subdagsExpanded}>
           <ReactFlow
@@ -167,7 +171,10 @@ export function EditorPage() {
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             defaultEdgeOptions={edgeOptions}
-            deleteKeyCode={deleteKeys}
+            deleteKeyCode={editor.locked ? null : deleteKeys}
+            nodesDraggable={!editor.locked}
+            nodesConnectable={!editor.locked}
+            edgesReconnectable={!editor.locked}
             selectionOnDrag
             selectionMode={SelectionMode.Partial}
             panOnDrag={panButtons}
@@ -178,11 +185,12 @@ export function EditorPage() {
             onNodeDoubleClick={(_, node) => { if (node.type === "subdag") editor.enter(node.id); }}
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
-              if (edge.className === "ghost-edge") return;
+              if (editor.locked || edge.className === "ghost-edge") return;
               setMenu({ edge: edge.id, x: event.clientX, y: event.clientY });
             }}
             onNodeContextMenu={(event, node) => {
               event.preventDefault();
+              if (editor.locked && node.type === "context") return;
               // blocks, sub DAGs and ghosts have no type to switch
               if (node.type === "task" || node.type === "condition" || node.type === "context" || node.type === "subdag") {
                 setMenu({ node: node.id, x: event.clientX, y: event.clientY });
@@ -195,32 +203,34 @@ export function EditorPage() {
             {editor.editing !== null && (
               <Panel position="top-center" className="editor-inside">
                 <button type="button" onClick={editor.back}><ArrowLeft size={16} /> 돌아가기</button>
-                <span role="status">서브 DAG 편집: {editor.editing}</span>
+                <span role="status">서브 DAG{editor.locked ? "" : " 편집"}: {editor.editing}</span>
               </Panel>
             )}
             <Panel position="top-left" className="editor-align" role="group" aria-label="선택한 노드 정렬">
-              {alignButtons.map(([alignment, label, Icon]) => (
-                <button key={alignment} type="button" disabled={!editor.selected} aria-label={label} title={label} onClick={() => editor.align(alignment)}>
-                  <Icon size={16} />
+              {!editor.locked && <>
+                {alignButtons.map(([alignment, label, Icon]) => (
+                  <button key={alignment} type="button" disabled={!editor.selected} aria-label={label} title={label} onClick={() => editor.align(alignment)}>
+                    <Icon size={16} />
+                  </button>
+                ))}
+                <span className="editor-divider" />
+                <button type="button" disabled={!editor.canDistribute} aria-label="가로 간격 균등" title="가로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("x")}>
+                  <AlignHorizontalSpaceAround size={16} />
                 </button>
-              ))}
-              <span className="editor-divider" />
-              <button type="button" disabled={!editor.canDistribute} aria-label="가로 간격 균등" title="가로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("x")}>
-                <AlignHorizontalSpaceAround size={16} />
-              </button>
-              <button type="button" disabled={!editor.canDistribute} aria-label="세로 간격 균등" title="세로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("y")}>
-                <AlignVerticalSpaceAround size={16} />
-              </button>
-              <button type="button" className="editor-align-wide" disabled={!editor.canStack} title="선택한 노드를 세로 스택으로 정리합니다. 이어지는 작업은 아래로 쌓고, 갈라지는 작업은 오른쪽에 둡니다 (2개 이상 선택)" onClick={editor.stackSelected}>
-                <ListTree size={16} /> 스택으로 정리
-              </button>
-              <span className="editor-divider" />
-              <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>
-                <SquareDashed size={16} /> 배경 만들기
-              </button>
-              <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드를 서브 DAG 하나로 묶기" onClick={editor.foldSelected}>
-                <Package size={16} /> 서브 DAG로 묶기
-              </button>
+                <button type="button" disabled={!editor.canDistribute} aria-label="세로 간격 균등" title="세로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("y")}>
+                  <AlignVerticalSpaceAround size={16} />
+                </button>
+                <button type="button" className="editor-align-wide" disabled={!editor.canStack} title="선택한 노드를 세로 스택으로 정리합니다. 이어지는 작업은 아래로 쌓고, 갈라지는 작업은 오른쪽에 둡니다 (2개 이상 선택)" onClick={editor.stackSelected}>
+                  <ListTree size={16} /> 스택으로 정리
+                </button>
+                <span className="editor-divider" />
+                <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>
+                  <SquareDashed size={16} /> 배경 만들기
+                </button>
+                <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드를 서브 DAG 하나로 묶기" onClick={editor.foldSelected}>
+                  <Package size={16} /> 서브 DAG로 묶기
+                </button>
+              </>}
               <button
                 type="button"
                 className="editor-align-wide"
@@ -245,11 +255,19 @@ export function EditorPage() {
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
               {editor.guides.y !== undefined && <div className="editor-guide" data-axis="y" style={{ top: editor.guides.y }} />}
             </ViewportPortal>
-            <Controls />
+            <Panel position="bottom-right">
+              <button type="button" className="run-toggle" aria-pressed={editor.run.active}
+                disabled={!editor.canToggleRun} onClick={() => void editor.toggleRun()}
+                title={editor.run.active ? "실행 보기를 끝내고 편집합니다" : "구조를 잠그고 실행 결과를 봅니다"}>
+                {editor.run.active ? <Lock size={15} /> : <CirclePlay size={15} />} 실행 보기
+              </button>
+            </Panel>
+            <Controls showInteractive={!editor.locked} />
           </ReactFlow>
           </SubdagsExpanded.Provider>
           </HoveredNode.Provider>
-          {menu && (
+          </CanvasRun.Provider>
+          {menu && (!editor.locked || (menuNode && menuNode.type !== "context")) && (
             <div
               className="editor-menu"
               role="menu"
@@ -266,7 +284,7 @@ export function EditorPage() {
                 else if (event.key === "ArrowUp") (item?.previousElementSibling as HTMLElement | null)?.focus();
               }}
             >
-              {menuNode && menuNode.type !== "subdag" && nodeKinds.map(([kind, label, Icon]) => (
+              {!editor.locked && menuNode && menuNode.type !== "subdag" && nodeKinds.map(([kind, label, Icon]) => (
                 <button
                   key={kind}
                   type="button"
@@ -338,11 +356,14 @@ export function EditorPage() {
           {tab === "inspector" && (
           <section role="tabpanel" aria-label="선택한 작업">
             <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>
+            {failure && <p className="run-failure-reason" role="status"><strong>실패 사유</strong>{failure}</p>}
+            {branch && <p role="status">선택한 분기 · {branchLabels[branch.branch]}{branch.iteration != null && ` · ${branch.iteration}회차`}</p>}
             {editor.selected?.type === "block" ? (
               <>
                 <label>
                   제목
                   <input
+                    disabled={editor.locked}
                     value={editor.selected.data.label}
                     maxLength={maxTitleLength}
                     onChange={(event) => editor.updateSelected({ label: event.target.value })}
@@ -351,6 +372,7 @@ export function EditorPage() {
                 <label>
                   색
                   <input
+                    disabled={editor.locked}
                     type="color"
                     value={editor.selected.data.color}
                     onChange={(event) => editor.updateSelected({ color: event.target.value })}
@@ -360,6 +382,7 @@ export function EditorPage() {
                   type="button"
                   aria-pressed={!!editor.selected.data.locked}
                   title="잠그면 배경을 옮길 때 위의 노드가 함께 움직이고, 노드를 하나씩 선택할 수 없습니다"
+                  disabled={editor.locked}
                   onClick={editor.toggleLock}
                 >
                   {editor.selected.data.locked ? <><LockOpen size={16} /> 잠금 풀기</> : <><Lock size={16} /> 잠그기</>}
@@ -369,13 +392,14 @@ export function EditorPage() {
               <>
                 {editor.selected.type === "subdag" ? (
                   <div className="editor-row">
-                    <button type="button" onClick={() => editor.enter(editor.selected!.id)} title="이 서브 DAG만 보이는 화면에서 편집 (더블클릭)"><Package size={16} /> 편집</button>
-                    <button type="button" onClick={editor.unfoldSelected} title="묶음을 풀어 안의 노드를 캔버스에 되돌림"><PackageOpen size={16} /> 묶음 풀기</button>
+                    <button type="button" onClick={() => editor.enter(editor.selected!.id)} title="이 서브 DAG를 별도 화면에서 열기 (더블클릭)"><Package size={16} /> {editor.locked ? "열기" : "편집"}</button>
+                    <button type="button" disabled={editor.locked} onClick={editor.unfoldSelected} title="묶음을 풀어 안의 노드를 캔버스에 되돌림"><PackageOpen size={16} /> 묶음 풀기</button>
                   </div>
                 ) : (
                   <label>
                     유형
                     <select
+                      disabled={editor.locked}
                       value={editor.selected.type ?? "task"}
                       onChange={(event) => editor.setKind(event.target.value as "task" | "condition" | "context")}
                     >
@@ -398,6 +422,7 @@ export function EditorPage() {
                 {editor.selected.type === "condition" && (
                   <label className="editor-check">
                     <input
+                      disabled={editor.locked}
                       type="checkbox"
                       checked={!!editor.selected.data.thenDown}
                       onChange={(event) => editor.updateSelected({ thenDown: event.target.checked || undefined })}
@@ -409,6 +434,7 @@ export function EditorPage() {
                   <label>
                     ID
                     <input
+                      disabled={editor.locked}
                       key={editor.selected.id}
                       defaultValue={editor.selected.id}
                       maxLength={128}
@@ -427,16 +453,18 @@ export function EditorPage() {
                   <label>
                     배경색
                     <input
+                      disabled={editor.locked}
                       type="color"
                       value={editor.selected.data.color ?? "#ffffff"}
                       onChange={(event) => editor.updateSelected({ color: event.target.value })}
                     />
                   </label>
-                  <button type="button" disabled={!editor.selected.data.color} onClick={() => editor.updateSelected({ color: undefined })}>기본색으로</button>
+                  <button type="button" disabled={editor.locked || !editor.selected.data.color} onClick={() => editor.updateSelected({ color: undefined })}>기본색으로</button>
                 </div>
                 <label>
                   제목
                   <input
+                    disabled={editor.locked}
                     value={editor.selected.data.label}
                     maxLength={maxTitleLength}
                     onChange={(event) => editor.updateSelected({ label: event.target.value })}
@@ -445,6 +473,7 @@ export function EditorPage() {
                 <label>
                   {{ condition: "판단 기준", subdag: "설명", context: "가이드 텍스트" }[editor.selected.type ?? ""] ?? "프롬프트"}
                   <textarea
+                    readOnly={editor.locked}
                     value={editor.selected.data.prompt}
                     maxLength={maxPromptLength}
                     rows={7}
@@ -452,7 +481,7 @@ export function EditorPage() {
                   />
                 </label>
               </>
-            ) : <p>캔버스에서 작업을 선택하면 제목과 프롬프트를 고칠 수 있습니다.</p>}
+            ) : <p>{editor.locked ? "실행 정보를 보려면 작업을 선택하세요." : "캔버스에서 작업을 선택하면 제목과 프롬프트를 고칠 수 있습니다."}</p>}
           </section>
           )}
           {tab === "prompt" && (
