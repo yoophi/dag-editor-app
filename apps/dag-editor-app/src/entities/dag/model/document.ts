@@ -316,7 +316,7 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
 }
 
 /** The steps a DAG starts with and the steps it finishes on: where lines from outside a sub DAG arrive and leave. */
-function ends(dag: Dag) {
+export function ends(dag: Dag) {
   // context nodes and their lines are guidance, not part of the flow
   const flow = dag.nodes.filter((node) => node.kind !== "context");
   const forward = dag.edges.filter((edge) => !edge.back && flow.some((node) => node.id === edge.source));
