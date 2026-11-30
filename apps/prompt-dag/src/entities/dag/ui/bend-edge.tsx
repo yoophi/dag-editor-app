@@ -52,16 +52,20 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
     );
     path = `M ${sourceX},${sourceY} ${corners.map((corner) => `L ${corner.x},${corner.y}`).join(" ")} L ${targetX},${targetY}`;
     // the one stored point every corner hangs off: a corner moves it along whichever axes they share
+    // (a detour of four corners only has a height to drag: the run that passes underneath)
     const anchor = via ?? (
-      corners.length === 3 ? corners[1] : stacked ? { x: midX, y: corners[0].y } : { x: corners[0].x, y: midY }
+      corners.length === 3 ? corners[1]
+      : corners.length === 4 || stacked ? { x: midX, y: corners[corners.length === 4 ? 1 : 0].y }
+      : { x: corners[0].x, y: midY }
     );
+    const run = corners.length === 4 ? 1 : 0;
     const moves = (corner: Point) => (to: Point) => ({
       x: (corner.x === anchor.x ? to.x : anchor.x) - midX,
       y: (corner.y === anchor.y ? to.y : anchor.y) - midY,
     });
     grips = [
-      // the label rides the first turned segment and slides it, as it does on the other shapes
-      { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2, label, toBend: moves(corners[0]) },
+      // the label rides the segment a drag moves and slides it, as it does on the other shapes
+      { x: (corners[run].x + corners[run + 1].x) / 2, y: (corners[run].y + corners[run + 1].y) / 2, label, toBend: moves(corners[run]) },
       ...corners.map((corner) => ({ ...corner, toBend: moves(corner) })),
     ];
   } else {
