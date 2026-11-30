@@ -143,6 +143,8 @@ mod tests {
             r##"{"id":"g","color":"#12345;x","x":0,"y":0,"width":10,"height":10}"##,
             r##"{"id":"g","color":"#123456","x":0,"y":0,"width":0,"height":10}"##,
         ] {
+            let node = parse(r#"{"nodes":[{"id":"a","title":"A","x":0,"y":0,"color":"url(x)"}],"edges":[]}"#);
+            assert!(node.validate().is_err());
             let document = parse(&format!(r##"{{"version":1,"nodes":[],"edges":[],"blocks":[{block}]}}"##));
             assert!(document.validate().is_err(), "{block}");
         }
@@ -170,7 +172,7 @@ mod tests {
         let path = directory.path().join("test.dag.yaml");
         let store = FileStore::new(path.clone());
         let document = parse(
-            r##"{"version":1,"nodes":[{"id":"ok","kind":"condition","title":"모두 통과?","prompt":"실패가 없는지 판단한다.\n3회 반복해도 안 되면 멈춘다.","x":0,"y":0},{"id":"fix","title":"수정: 원인만","x":-240,"y":28},{"id":"rule","kind":"context","title":"규칙","prompt":"원인만 고친다","x":-480,"y":28},{"id":"g","kind":"subdag","title":"묶음","x":240,"y":0,"dag":{"nodes":[{"id":"in","title":"안쪽","x":0,"y":0}],"edges":[]}}],"edges":[{"source":"fix","target":"ok","shape":"step"},{"source":"rule","target":"fix"},{"source":"ok","target":"fix","branch":"no","back":true,"bend":{"x":0,"y":90}},{"source":"ok","target":"g","branch":"yes"}],"blocks":[{"id":"b","title":"반복 구간","color":"#7c9cbf","x":-264,"y":-44,"width":480,"height":180,"locked":true}]}"##,
+            r##"{"version":1,"nodes":[{"id":"ok","kind":"condition","title":"모두 통과?","prompt":"실패가 없는지 판단한다.\n3회 반복해도 안 되면 멈춘다.","x":0,"y":0},{"id":"fix","title":"수정: 원인만","x":-240,"y":28,"color":"#ffe08a"},{"id":"rule","kind":"context","title":"규칙","prompt":"원인만 고친다","x":-480,"y":28},{"id":"g","kind":"subdag","title":"묶음","x":240,"y":0,"dag":{"nodes":[{"id":"in","title":"안쪽","x":0,"y":0}],"edges":[]}}],"edges":[{"source":"fix","target":"ok","shape":"step"},{"source":"rule","target":"fix"},{"source":"ok","target":"fix","branch":"no","back":true,"bend":{"x":0,"y":90}},{"source":"ok","target":"g","branch":"yes"}],"blocks":[{"id":"b","title":"반복 구간","color":"#7c9cbf","x":-264,"y":-44,"width":480,"height":180,"locked":true}]}"##,
         );
         save_document(&store, &document).unwrap();
         assert_eq!(open_document(&store).unwrap(), document);

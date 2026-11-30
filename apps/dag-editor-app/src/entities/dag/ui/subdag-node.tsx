@@ -14,7 +14,7 @@ export const SubdagsExpanded = createContext(false);
 export function SubdagNode({ data, selected }: NodeProps<DagNode>) {
   const expanded = useContext(SubdagsExpanded);
   return (
-    <div className="subdag-node" data-selected={selected} data-expanded={expanded}>
+    <div className="subdag-node" data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
       <Handle type="target" position={Position.Left} />
       <Workflow size={18} aria-hidden="true" />
       <div>

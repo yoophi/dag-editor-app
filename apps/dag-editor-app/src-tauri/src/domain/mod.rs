@@ -56,6 +56,8 @@ pub struct Node {
     pub y: f64,
     /// The nested DAG of a `Kind::Subdag` node, shown as one box.
     pub dag: Option<Dag>,
+    /// The node's own background, `#rrggbb`.
+    pub color: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -76,6 +78,11 @@ pub enum Shape {
     Curve,
     Straight,
     Step,
+}
+
+/// A colour ends up in a style attribute, so nothing but a plain hex value gets through.
+fn is_hex_colour(colour: &str) -> bool {
+    colour.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 impl Dag {
@@ -103,13 +110,11 @@ impl Dag {
         }
         let mut block_ids = HashSet::new();
         for block in &self.blocks {
-            let hex = block.color.strip_prefix('#').unwrap_or("");
             if block.id.trim().is_empty() || block.id.len() > 128 || !block_ids.insert(block.id.as_str()) {
                 return Err("The document contains an invalid or duplicate block ID.");
             }
-            // the colour ends up in a style attribute, so nothing but a plain hex value gets through
-            if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return Err("A block colour must look like #rrggbb.");
+            if !is_hex_colour(&block.color) {
+                return Err("A colour must look like #rrggbb.");
             }
             if block.title.chars().count() > MAX_TITLE_LENGTH || !(block.width > 0.0 && block.height > 0.0) {
                 return Err("A block needs a positive size and a title of at most 160 characters.");
@@ -122,6 +127,9 @@ impl Dag {
             let id = node.id.as_str();
             if node.kind == Kind::Condition {
                 conditions.insert(id);
+            }
+            if node.color.as_deref().is_some_and(|colour| !is_hex_colour(colour)) {
+                return Err("A colour must look like #rrggbb.");
             }
             match (&node.dag, node.kind == Kind::Subdag) {
                 (Some(dag), true) => dag.validate_at(depth + 1)?,

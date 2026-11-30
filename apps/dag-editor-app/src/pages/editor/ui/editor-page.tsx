@@ -40,6 +40,10 @@ const edgeShapes = [
 export function EditorPage() {
   const editor = useEditor();
   const [copied, setCopied] = useState(false);
+  const [tab, setTab] = useState<"inspector" | "prompt">("inspector");
+  // picking something on the canvas brings its inspector forward
+  const selectedId = editor.selected?.id;
+  useEffect(() => { if (selectedId) setTab("inspector"); }, [selectedId]);
   const [subdagsExpanded, setSubdagsExpanded] = useState(false);
   // the right-click menu of a line (its shape, cutting it) or of a node (its type)
   const [menu, setMenu] = useState<{ edge?: string; node?: string; x: number; y: number } | null>(null);
@@ -239,7 +243,12 @@ export function EditorPage() {
           )}
         </section>
         <aside className="editor-side">
-          <section aria-label="선택한 작업">
+          <div className="editor-tabs" role="tablist" aria-label="사이드바">
+            <button type="button" role="tab" aria-selected={tab === "inspector"} onClick={() => setTab("inspector")}>인스펙터</button>
+            <button type="button" role="tab" aria-selected={tab === "prompt"} onClick={() => setTab("prompt")}>실행 프롬프트</button>
+          </div>
+          {tab === "inspector" && (
+          <section role="tabpanel" aria-label="선택한 작업">
             <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>
             {editor.selected?.type === "block" ? (
               <>
@@ -286,6 +295,17 @@ export function EditorPage() {
                     </select>
                   </label>
                 )}
+                <div className="editor-row">
+                  <label>
+                    배경색
+                    <input
+                      type="color"
+                      value={editor.selected.data.color ?? "#ffffff"}
+                      onChange={(event) => editor.updateSelected({ color: event.target.value })}
+                    />
+                  </label>
+                  <button type="button" disabled={!editor.selected.data.color} onClick={() => editor.updateSelected({ color: undefined })}>기본색으로</button>
+                </div>
                 <label>
                   제목
                   <input
@@ -306,13 +326,16 @@ export function EditorPage() {
               </>
             ) : <p>캔버스에서 작업을 선택하면 제목과 프롬프트를 고칠 수 있습니다.</p>}
           </section>
-          <section className="editor-output" aria-label="실행 프롬프트">
+          )}
+          {tab === "prompt" && (
+          <section className="editor-output" role="tabpanel" aria-label="실행 프롬프트">
             <h2>
               실행 프롬프트
               <button type="button" onClick={() => void copyPrompt()}><Copy size={14} /> {copied ? "복사됨" : "복사"}</button>
             </h2>
             <pre tabIndex={0}>{editor.prompt}</pre>
           </section>
+          )}
         </aside>
       </div>
     </main>

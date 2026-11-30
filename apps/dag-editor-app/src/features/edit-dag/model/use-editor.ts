@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
 } from "../../../entities/dag";
 
@@ -122,7 +122,9 @@ export function useEditor() {
   }
 
   function updateSelected(data: Partial<DagNode["data"]>) {
-    setNodes((current) => current.map((node) => node.selected ? { ...node, data: { ...node.data, ...data } } : node));
+    setNodes((current) => current.map((node) => node.selected
+      ? node.type === "block" ? { ...node, data: { ...node.data, ...data } } : paint({ ...node, data: { ...node.data, ...data } })
+      : node));
   }
 
   return {
@@ -216,7 +218,7 @@ export function useEditor() {
     /** Turns a node (the selected one unless named) into a task, a condition or a context note, fixing its lines to suit. */
     setKind: (kind: Exclude<Kind, "subdag">, id = nodes.find((node) => node.selected)?.id) => {
       setNodes((current) => current.map((node) => node.id === id
-        ? { ...node, type: kind === "task" ? undefined : kind }
+        ? paint({ ...node, type: kind === "task" ? undefined : kind })
         : node));
       setEdges((current) => current
         // only a condition can loop back, so anything else drops those lines; a new condition sends its lines out of 참

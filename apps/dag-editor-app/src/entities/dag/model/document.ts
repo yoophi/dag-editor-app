@@ -16,7 +16,7 @@ export type Kind = "task" | "condition" | "subdag" | "context";
  * A `subdag` step carries a nested DAG in `dag` and is drawn as one box.
  * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
  */
-type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag };
+type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string };
 /** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
 type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape };
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
@@ -43,7 +43,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
       id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" ? node.type : undefined,
-      dag: node.data.dag, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+      dag: node.data.dag, color: node.data.color, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape,
@@ -54,6 +54,14 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
 /** Whether a point lies on a block. A node belongs to a locked block when its top-left corner does. */
 export function holds(block: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) {
   return point.x >= block.x && point.x <= block.x + block.width && point.y >= block.y && point.y <= block.y + block.height;
+}
+
+/**
+ * Applies a node's own background colour. A plain task is React Flow's default node, coloured through its style;
+ * the other kinds draw themselves and read the colour from their data.
+ */
+export function paint(node: DagNode): DagNode {
+  return { ...node, style: node.type === undefined && node.data.color ? { background: node.data.color } : undefined };
 }
 
 export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
@@ -67,11 +75,11 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       height: block.height,
       zIndex: -1,
       data: { label: block.title, prompt: "", color: block.color, locked: block.locked },
-    })), ...dag.nodes.map((node): DagNode => ({
+    })), ...dag.nodes.map((node) => paint({
       id: node.id,
       type: node.kind === "condition" || node.kind === "subdag" || node.kind === "context" ? node.kind : undefined,
       position: { x: node.x, y: node.y },
-      data: { label: node.title, prompt: node.prompt, dag: node.dag },
+      data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
       // held by a locked block: clicks fall through to the block, which carries the node along

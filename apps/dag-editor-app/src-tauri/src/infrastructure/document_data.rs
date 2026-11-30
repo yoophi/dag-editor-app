@@ -66,6 +66,8 @@ struct NodeData {
     y: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dag: Option<DocumentData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -119,6 +121,7 @@ impl From<DocumentData> for Dag {
                     x: node.x,
                     y: node.y,
                     dag: node.dag.map(Dag::from),
+                    color: node.color,
                 })
                 .collect(),
             edges: data
@@ -166,6 +169,7 @@ impl From<&Dag> for DocumentData {
                     x: node.x,
                     y: node.y,
                     dag: node.dag.as_ref().map(DocumentData::from),
+                    color: node.color.clone(),
                 })
                 .collect(),
             edges: document

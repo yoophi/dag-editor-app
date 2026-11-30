@@ -7,7 +7,7 @@ export function ConditionNode({ data, selected }: NodeProps<DagNode>) {
   return (
     <div className="condition-node" data-selected={selected}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" />
+        <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" style={{ fill: data.color }} />
       </svg>
       <span className="condition-node-title">{data.label}</span>
       <Handle type="target" position={Position.Left} />
