@@ -119,7 +119,19 @@ def exercise_run(driver, url):
     call("report_run", node="check", branch="else", iteration=2)
     failed = '.react-flow__node[data-id="build"] .node-failure'
     selected = '.run-edge-label[data-taken="true"]'
-    wait.until(lambda d: "Compiler failed" in d.find_element(By.CSS_SELECTOR, failed).text)
+    # WebKitDriver drops text from ellipsized badges with overflow:hidden.
+    # Check the rendered badge and read the full reason through the inspector.
+    def visible_reason(d):
+        badge = d.find_element(By.CSS_SELECTOR, failed)
+        return d.execute_script("""
+            const badge = arguments[0], box = badge.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && getComputedStyle(badge).visibility === 'visible'
+                && badge.innerText.includes('Compiler failed') && badge.title === 'Compiler failed';
+        """, badge)
+
+    wait.until(visible_reason)
+    driver.find_element(By.CSS_SELECTOR, '.react-flow__node[data-id="build"]').click()
+    wait.until(lambda d: "Compiler failed" in d.find_element(By.CSS_SELECTOR, ".run-failure-reason").text)
     wait.until(lambda d: "2회차" in d.find_element(By.CSS_SELECTOR, selected).text)
     assert len(driver.find_elements(By.CSS_SELECTOR, selected)) == 1
     assert not driver.find_element(By.XPATH, '//button[normalize-space(.)="작업 추가"]').is_enabled()
