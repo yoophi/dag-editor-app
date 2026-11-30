@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { DagNode } from "./document";
-import { alignNodes, snapToGuides, stepRoute } from "./layout";
+import { alignNodes, distributeNodes, snapToGuides, stepRoute } from "./layout";
 
 const node = (id: string, x: number, y: number, selected: boolean): DagNode => ({
   id, position: { x, y }, data: { label: id, prompt: "" }, selected, measured: { width: 100, height: 40 },
@@ -46,4 +46,13 @@ test("stepRoute turns only at right angles and follows a dragged corner", () => 
   // a loop back to an earlier node dips below both ends by default
   expect(stepRoute(source, { x: 0, y: 10 }, true)[1]).toEqual({ x: -20, y: 80 });
   expect(stepRoute(source, { x: 0, y: 10 }, true, { x: -60, y: 200 })).toEqual([{ x: 100, y: 200 }, { x: -60, y: 200 }, { x: -60, y: 10 }]);
+});
+
+test("distributeNodes evens out the gaps and leaves the ends alone", () => {
+  const nodes = [node("c", 600, 0, true), node("a", 0, 0, true), node("b", 110, 0, true), node("d", 50, 0, false)];
+  // 600 + 100 - 0 minus three widths of 100 leaves 400 of gap, 200 each
+  expect(distributeNodes(nodes, "x").map((n) => n.position.x)).toEqual([600, 0, 300, 50]);
+  expect(distributeNodes([node("a", 0, 0, true), node("b", 0, 30, true), node("c", 0, 280, true)], "y").map((n) => n.position.y)).toEqual([0, 140, 280]);
+  // fewer than three selected: nothing to even out
+  expect(distributeNodes(nodes.slice(0, 2), "x")).toEqual(nodes.slice(0, 2));
 });

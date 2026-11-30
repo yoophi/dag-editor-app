@@ -3,7 +3,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, type NodeChange } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  alignNodes, boxOf, snapToGuides, type Alignment, type Guides,
+  alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
   composePrompt, createsCycle, defaultBlockColor, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
@@ -174,6 +174,8 @@ export function useEditor() {
       const withSelection = edges.find((edge) => edge.id === id)?.selected;
       void flow.deleteElements({ edges: edges.filter((edge) => edge.id === id || (withSelection && edge.selected)) });
     },
+    canDistribute: nodes.filter((node) => node.selected).length > 2,
+    distribute: (axis: "x" | "y") => setNodes((current) => distributeNodes(current, axis)),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
     selected: nodes.find((node) => node.selected),
     prompt,

@@ -2,6 +2,7 @@ import { Background, Controls, MarkerType, Panel, ReactFlow, ViewportPortal } fr
 import "@xyflow/react/dist/style.css";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
+  AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
 import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -113,6 +114,13 @@ export function EditorPage() {
                   <Icon size={16} />
                 </button>
               ))}
+              <span className="editor-divider" />
+              <button type="button" disabled={!editor.canDistribute} aria-label="가로 간격 균등" title="가로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("x")}>
+                <AlignHorizontalSpaceAround size={16} />
+              </button>
+              <button type="button" disabled={!editor.canDistribute} aria-label="세로 간격 균등" title="세로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("y")}>
+                <AlignVerticalSpaceAround size={16} />
+              </button>
               <span className="editor-divider" />
               <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>
                 <SquareDashed size={16} /> 배경 만들기
