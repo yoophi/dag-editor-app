@@ -1,0 +1,28 @@
+.context-node {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 190px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1.5px dashed #6b8f71;
+  border-radius: 2px 12px 2px 2px;
+  color: #2f4734;
+  background: #ecf4ea;
+  font-size: 12px;
+}
+.context-node svg { flex: none; margin-top: 1px; color: #6b8f71; }
+.context-node div { min-width: 0; }
+.context-node strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-node p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 3px 0 0;
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1.4;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.context-node p:empty { display: none; }

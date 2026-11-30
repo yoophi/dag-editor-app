@@ -11,8 +11,12 @@ export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape }, "bend">;
 export type Branch = "yes" | "no";
 export const branchLabels: Record<Branch, string> = { yes: "참", no: "거짓" };
 
-/** A `subdag` step carries a nested DAG in `dag` and is drawn as one box. */
-type Step = { id: string; kind?: "task" | "condition" | "subdag"; title: string; prompt: string; x: number; y: number; dag?: Dag };
+export type Kind = "task" | "condition" | "subdag" | "context";
+/**
+ * A `subdag` step carries a nested DAG in `dag` and is drawn as one box.
+ * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
+ */
+type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag };
 /** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
 type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape };
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
@@ -38,7 +42,8 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     version: 1,
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
-      id: node.id, kind: node.type === "condition" || node.type === "subdag" ? node.type : undefined, dag: node.data.dag, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+      id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" ? node.type : undefined,
+      dag: node.data.dag, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape,
@@ -64,7 +69,7 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       data: { label: block.title, prompt: "", color: block.color, locked: block.locked },
     })), ...dag.nodes.map((node): DagNode => ({
       id: node.id,
-      type: node.kind === "condition" || node.kind === "subdag" ? node.kind : undefined,
+      type: node.kind === "condition" || node.kind === "subdag" || node.kind === "context" ? node.kind : undefined,
       position: { x: node.x, y: node.y },
       data: { label: node.title, prompt: node.prompt, dag: node.dag },
       sourcePosition: Position.Right,
@@ -113,7 +118,7 @@ function topoSort(dag: Dag) {
 }
 
 /** Drawn width and height of each node kind, for laying nodes out without measuring them. */
-export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64] } as const;
+export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64], context: [190, 64] } as const;
 
 /**
  * Lays the chosen nodes out as vertical stacks, starting from their top-left corner: steps that follow one
@@ -175,7 +180,14 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag {
 type Seen = { parallel: boolean; condition: boolean; back: boolean };
 
 /** The steps of one DAG as prompt sections. `prefix` numbers the steps of a sub DAG under its parent ("3." gives 3.1, 3.2). */
-function composeSteps(dag: Dag, prefix: string, depth: number, seen: Seen): string[] {
+function composeSteps(whole: Dag, prefix: string, depth: number, seen: Seen): string[] {
+  // context nodes are guidance, not steps: they are left out of the order and named on the steps they point at
+  const guides = new Map(whole.nodes.filter((node) => node.kind === "context").map((node) => [node.id, node.title]));
+  const dag = {
+    ...whole,
+    nodes: whole.nodes.filter((node) => !guides.has(node.id)),
+    edges: whole.edges.filter((edge) => !guides.has(edge.source) && !guides.has(edge.target)),
+  };
   const order = topoSort(dag);
   const numbers = new Map(order.map((node, index) => [node.id, `${prefix}${index + 1}`]));
   const position = new Map(order.map((node, index) => [node.id, index]));
@@ -210,6 +222,9 @@ function composeSteps(dag: Dag, prefix: string, depth: number, seen: Seen): stri
       `${"#".repeat(Math.min(6, depth + 2))} ${numbers.get(node.id)}. ${label}${node.title}`,
       requires.length > 0 ? `선행 작업: ${requires.join(", ")}` : "",
       together.length > 0 ? `병렬 진행 가능: ${together.join(", ")}` : "",
+      whole.edges.some((edge) => guides.has(edge.source) && edge.target === node.id)
+        ? `참고 컨텍스트: ${whole.edges.filter((edge) => guides.has(edge.source) && edge.target === node.id).map((edge) => guides.get(edge.source)).join(", ")}`
+        : "",
       node.prompt.trim(),
       branches.join("\n"),
       // a sub DAG is one step outside and its own numbered steps inside
@@ -230,13 +245,19 @@ export function composePrompt(dag: Dag) {
       : []),
     ...(seen.back ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."] : []),
     ...(dag.nodes.some((node) => node.dag) ? ["묶음은 그 안의 작업(1.1, 1.2처럼 번호가 붙은 것)이 모두 끝나야 끝난 것입니다."] : []),
+    ...contexts(dag).map((node) => [`## 컨텍스트: ${node.title}`, node.prompt.trim()].filter(Boolean).join("\n\n")),
     ...steps,
   ].join("\n\n");
 }
 
+/** Every context node of a DAG and of the sub DAGs inside it. */
+function contexts(dag: Dag): Step[] {
+  return dag.nodes.flatMap((node) => node.kind === "context" ? [node] : node.dag ? contexts(node.dag) : []);
+}
+
 /** One line that tells what a sub DAG holds, for its box on the canvas. */
 export function summarize(dag: Dag) {
-  const titles = topoSort(dag).map((node) => node.title);
+  const titles = topoSort(dag).filter((node) => node.kind !== "context").map((node) => node.title);
   return `${titles.length}단계: ${titles.join(" → ")}`;
 }
 
@@ -252,9 +273,10 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
   if (firsts.length !== 1 || lasts.length !== 1) {
     return `서브 DAG는 입력과 출력이 하나씩이어야 합니다. 선택한 노드에는 시작 작업이 ${firsts.length}개, 마지막 작업이 ${lasts.length}개 있습니다.`;
   }
-  const strays = dag.edges.filter((edge) =>
+  const guidance = new Set(dag.nodes.filter((node) => node.kind === "context").map((node) => node.id));
+  const strays = dag.edges.filter((edge) => !guidance.has(edge.source) && (
     (ids.has(edge.target) && !ids.has(edge.source) && edge.target !== firsts[0].id) ||
-    (ids.has(edge.source) && !ids.has(edge.target) && edge.source !== lasts[0].id));
+    (ids.has(edge.source) && !ids.has(edge.target) && edge.source !== lasts[0].id)));
   if (strays.length > 0) {
     return `서브 DAG는 입력과 출력이 하나씩이어야 합니다. 바깥과 이어진 선 ${strays.length}개가 첫 작업(${firsts[0].title})이나 마지막 작업(${lasts[0].title})이 아닌 곳에 닿아 있습니다.`;
   }
@@ -287,10 +309,12 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
 
 /** The steps a DAG starts with and the steps it finishes on: where lines from outside a sub DAG arrive and leave. */
 function ends(dag: Dag) {
-  const forward = dag.edges.filter((edge) => !edge.back);
+  // context nodes and their lines are guidance, not part of the flow
+  const steps = dag.nodes.filter((node) => node.kind !== "context");
+  const forward = dag.edges.filter((edge) => !edge.back && steps.some((node) => node.id === edge.source));
   return {
-    firsts: dag.nodes.filter((node) => !forward.some((edge) => edge.target === node.id)),
-    lasts: dag.nodes.filter((node) => !forward.some((edge) => edge.source === node.id)),
+    firsts: steps.filter((node) => !forward.some((edge) => edge.target === node.id)),
+    lasts: steps.filter((node) => !forward.some((edge) => edge.source === node.id)),
   };
 }
 

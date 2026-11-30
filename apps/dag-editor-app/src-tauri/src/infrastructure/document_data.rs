@@ -32,6 +32,7 @@ enum KindData {
     Task,
     Condition,
     Subdag,
+    Context,
 }
 
 fn one() -> u8 {

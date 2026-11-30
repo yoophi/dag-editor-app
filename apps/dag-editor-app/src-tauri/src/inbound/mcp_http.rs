@@ -28,7 +28,8 @@ Call this before changing the DAG and whenever you need the user's current versi
             "name": "set_dag",
             "description": "Replace the whole DAG shown in the DAG Editor desktop app; the canvas updates immediately and the user can keep editing it. \
 To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
-A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
+A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
+A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
 The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
 `blocks` are optional coloured rectangles drawn behind nodes to group them visually; they do not affect the order. \
 Lay nodes out left to right: about 240 apart on x, about 120 apart on y for parallel nodes. Write titles and prompts in the user's language.",
@@ -43,7 +44,7 @@ Lay nodes out left to right: about 240 apart on x, about 120 apart on y for para
                             "required": ["id", "title", "x", "y"],
                             "properties": {
                                 "id": { "type": "string", "description": "Unique within the DAG." },
-                                "kind": { "enum": ["task", "condition", "subdag"], "description": "Defaults to task." },
+                                "kind": { "enum": ["task", "condition", "subdag", "context"], "description": "Defaults to task." },
                                 "dag": { "type": "object", "description": "subdag only: the nested DAG, an object with its own `nodes` and `edges` in this same shape. Inner positions are relative to this node." },
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
