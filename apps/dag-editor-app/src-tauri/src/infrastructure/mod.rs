@@ -131,6 +131,22 @@ mod tests {
     }
 
     #[test]
+    fn sub_dags_are_validated_all_the_way_down() {
+        let nested = |inner: &str| {
+            parse(&format!(
+                r#"{{"nodes":[{{"id":"g","kind":"subdag","title":"묶음","x":0,"y":0,"dag":{{"nodes":[{{"id":"a","title":"A","x":0,"y":0}},{{"id":"b","title":"B","x":0,"y":0}}],"edges":{inner}}}}}],"edges":[]}}"#
+            ))
+        };
+        let document = nested(r#"[{"source":"a","target":"b"}]"#);
+        assert!(document.validate().is_ok());
+        assert_eq!(Dag::from(DocumentData::from(&document)), document);
+        assert!(nested(r#"[{"source":"a","target":"b"},{"source":"b","target":"a"}]"#).validate().is_err());
+        // a nested DAG on a plain task, or a sub DAG without one, is malformed
+        assert!(parse(r#"{"nodes":[{"id":"g","kind":"subdag","title":"묶음","x":0,"y":0}],"edges":[]}"#).validate().is_err());
+        assert!(parse(r#"{"nodes":[{"id":"t","title":"T","x":0,"y":0,"dag":{"nodes":[],"edges":[]}}],"edges":[]}"#).validate().is_err());
+    }
+
+    #[test]
     fn rejects_self_loops_dangling_and_duplicate_edges() {
         for edges in [
             r#"[{"source":"a","target":"a"}]"#,

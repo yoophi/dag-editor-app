@@ -4,15 +4,15 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, SubdagNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
 const edgeOptions = { markerEnd: { type: MarkerType.ArrowClosed } };
 const deleteKeys = ["Backspace", "Delete"];
-const nodeTypes = { condition: ConditionNode, block: BlockNode };
+const nodeTypes = { condition: ConditionNode, block: BlockNode, subdag: SubdagNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
   ["left", "왼쪽 맞춤", AlignStartVertical],
@@ -125,6 +125,9 @@ export function EditorPage() {
               <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>
                 <SquareDashed size={16} /> 배경 만들기
               </button>
+              <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드를 서브 DAG 하나로 묶기" onClick={editor.foldSelected}>
+                <Package size={16} /> 서브 DAG로 묶기
+              </button>
             </Panel>
             <ViewportPortal>
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
@@ -173,7 +176,7 @@ export function EditorPage() {
         </section>
         <aside className="editor-side">
           <section aria-label="선택한 작업">
-            <h2>{editor.selected?.type === "block" ? "선택한 배경" : editor.selected?.type === "condition" ? "선택한 조건" : "선택한 작업"}</h2>
+            <h2>{editor.selected?.type === "block" ? "선택한 배경" : editor.selected?.type === "subdag" ? "선택한 서브 DAG" : editor.selected?.type === "condition" ? "선택한 조건" : "선택한 작업"}</h2>
             {editor.selected?.type === "block" ? (
               <>
                 <label>
@@ -195,16 +198,20 @@ export function EditorPage() {
               </>
             ) : editor.selected ? (
               <>
-                <label>
-                  유형
-                  <select
-                    value={editor.selected.type === "condition" ? "condition" : "task"}
-                    onChange={(event) => editor.setKind(event.target.value as "task" | "condition")}
-                  >
-                    <option value="task">작업</option>
-                    <option value="condition">조건</option>
-                  </select>
-                </label>
+                {editor.selected.type === "subdag" ? (
+                  <button type="button" onClick={editor.unfoldSelected}><PackageOpen size={16} /> 펼쳐서 편집</button>
+                ) : (
+                  <label>
+                    유형
+                    <select
+                      value={editor.selected.type === "condition" ? "condition" : "task"}
+                      onChange={(event) => editor.setKind(event.target.value as "task" | "condition")}
+                    >
+                      <option value="task">작업</option>
+                      <option value="condition">조건</option>
+                    </select>
+                  </label>
+                )}
                 <label>
                   제목
                   <input
@@ -214,7 +221,7 @@ export function EditorPage() {
                   />
                 </label>
                 <label>
-                  {editor.selected.type === "condition" ? "판단 기준" : "프롬프트"}
+                  {editor.selected.type === "condition" ? "판단 기준" : editor.selected.type === "subdag" ? "설명" : "프롬프트"}
                   <textarea
                     value={editor.selected.data.prompt}
                     maxLength={maxPromptLength}
