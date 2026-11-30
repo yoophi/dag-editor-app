@@ -16,11 +16,18 @@ use tauri::{AppHandle, Emitter};
 const MAX_DOCUMENT_BYTES: u64 = 4 * 1024 * 1024;
 
 // outbound: push an agent's replacement to the webview
-pub struct TauriNotifier(pub AppHandle);
+pub struct TauriNotifier {
+    pub app: AppHandle,
+    pub window: String,
+}
 
 impl DagNotifier for TauriNotifier {
     fn replaced(&self, document: &Dag) {
-        let _ = self.0.emit("dag", &DocumentData::from(document));
+        let _ = self.app.emit_to(
+            tauri::EventTarget::webview_window(self.window.clone()),
+            "dag",
+            &DocumentData::from(document),
+        );
     }
 }
 

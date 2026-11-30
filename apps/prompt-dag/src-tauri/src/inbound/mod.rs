@@ -1,12 +1,12 @@
 pub mod mcp_http;
 
 use crate::{
-    application::{open_document, save_document, LiveDag, Prompts},
+    application::{open_document, save_document, DocumentWindows, Prompts},
     domain::Dag,
     infrastructure::{templates, DocumentData, FileStore},
 };
 use serde::Serialize;
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -75,18 +75,26 @@ pub async fn save_dag(
 
 /// The webview asks on load, in case an agent set a DAG before the window was listening.
 #[tauri::command]
-pub fn live_dag(live: tauri::State<Arc<LiveDag>>) -> DocumentData {
-    live.read(|document, _| DocumentData::from(document))
+pub fn live_dag(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<DocumentWindows>,
+) -> Result<DocumentData, String> {
+    Ok(windows
+        .get(window.label())?
+        .read(|document, _| DocumentData::from(document)))
 }
 
 /// The webview reports every edit so agents reading over MCP see what the user sees.
 #[tauri::command]
 pub fn sync_dag(
-    live: tauri::State<Arc<LiveDag>>,
+    window: tauri::WebviewWindow,
+    windows: tauri::State<DocumentWindows>,
     document: DocumentData,
     prompts: Prompts,
 ) -> Result<(), String> {
-    live.sync(Dag::from(document), prompts)
+    windows
+        .get(window.label())?
+        .sync(Dag::from(document), prompts)
 }
 
 #[derive(Serialize)]

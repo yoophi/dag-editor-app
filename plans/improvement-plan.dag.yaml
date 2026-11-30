@@ -434,6 +434,7 @@ nodes:
     - Rust의 `LiveDag`를 창 ID로 나눈다. 웹뷰 이벤트는 그 창에만 보낸다(`emit_to`).
     닿는 곳: `main.rs`(창 생성, 메뉴), `application`의 `LiveDag`, `inbound`의 Tauri 커맨드(호출한 창 식별), `infrastructure`의 알림.
     완료 조건: 두 창에서 따로 편집해도 서로의 화면과 실행 취소 기록에 영향이 없다.
+  status: done
   title: '멀티 윈도우: 창마다 고유 ID와 문서'
   x: 2560.0
   "y": 390.0
