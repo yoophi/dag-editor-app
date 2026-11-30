@@ -59,3 +59,34 @@ test("distributeNodes evens out the gaps and leaves the ends alone", () => {
   // fewer than three selected: nothing to even out
   expect(distributeNodes(nodes.slice(0, 2), "x")).toEqual(nodes.slice(0, 2));
 });
+
+test("stepRoute never runs through the node it leaves or the node it enters", () => {
+  type P = { x: number; y: number };
+  // an axis-aligned segment against the inside of a box
+  const crosses = (a: P, b: P, box: { left: number; right: number; top: number; bottom: number }) =>
+    Math.max(a.x, b.x) > box.left && Math.min(a.x, b.x) < box.right && Math.max(a.y, b.y) > box.top && Math.min(a.y, b.y) < box.bottom;
+  const source = { x: 400, y: 300 };
+  for (const down of [false, true]) {
+    // the source handle sits mid-right of a task, or at the bottom corner of a condition
+    const from = down
+      ? { left: source.x - 95, right: source.x + 95, top: source.y - 104, bottom: source.y }
+      : { left: source.x - 150, right: source.x, top: source.y - 20, bottom: source.y + 20 };
+    for (const dx of [-700, -160, 30, 260]) {
+      for (const dy of [-300, -60, 0, 60, 300]) {
+        const target = { x: source.x + dx, y: source.y + dy };
+        const to = { left: target.x, right: target.x + 150, top: target.y - 20, bottom: target.y + 20 };
+        // two nodes cannot sit on top of each other
+        if (to.left < from.right && to.right > from.left && to.top < from.bottom && to.bottom > from.top) continue;
+        const path = [source, ...stepRoute(source, target, down), target];
+        path.slice(1).forEach((point, index) => {
+          const hit = crosses(path[index], point, from) || crosses(path[index], point, to);
+          expect(hit, `down=${down} dx=${dx} dy=${dy} segment ${index}`).toBe(false);
+        });
+      }
+    }
+  }
+  // behind and dragged: the run underneath follows the grip
+  expect(stepRoute(source, { x: 0, y: 300 }, false, { x: 9, y: 500 })).toEqual([
+    { x: 420, y: 300 }, { x: 420, y: 500 }, { x: -20, y: 500 }, { x: -20, y: 300 },
+  ]);
+});

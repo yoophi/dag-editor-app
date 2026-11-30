@@ -77,18 +77,24 @@ type Point = { x: number; y: number };
  * `down` is a line leaving a condition's 거짓 exit downwards. `via` is the corner the user dragged.
  * `stacked` is a line running from the bottom of one node to the top of the node below it.
  */
-// shortcut: a line leaving rightwards for a node behind it runs straight back across; give it the detour used for `down` if such lines become common
 export function stepRoute(source: Point, target: Point, down: boolean, via?: Point, stacked = false): Point[] {
   if (stacked) {
     // one node straight above the other: down, across at the dragged height, down again
     const y = via?.y ?? (source.y + target.y) / 2;
     return [{ x: source.x, y }, { x: target.x, y }];
   }
-  if (!down) {
+  if (!down && target.x - 20 >= source.x + 20) {
     const x = via?.x ?? (source.x + target.x) / 2;
     return [{ x, y: source.y }, { x, y: target.y }];
   }
-  const entry = target.x - 20;
+  if (!down) {
+    // the target is behind: step clear of the source, pass underneath both nodes, and come up in front of the target
+    const y = via?.y ?? Math.max(source.y, target.y) + 70;
+    return [{ x: source.x + 20, y: source.y }, { x: source.x + 20, y }, { x: target.x - 20, y }, { x: target.x - 20, y: target.y }];
+  }
+  // a target above, more or less over the condition, is reached up the condition's left side instead of through it
+  const over = target.y < source.y && Math.abs(target.x - 20 - source.x) < 115;
+  const entry = over ? source.x - 115 : target.x - 20;
   const corner = via ?? {
     x: entry,
     // a target below and to the right is reached with one turn; anything else loops underneath both ends
