@@ -3,7 +3,7 @@ pub mod mcp_http;
 use crate::{
     application::{open_document, save_document, LiveDag},
     domain::Dag,
-    infrastructure::{DocumentData, JsonFileStore},
+    infrastructure::{DocumentData, FileStore},
 };
 use serde::Serialize;
 use std::{path::Path, sync::Arc};
@@ -23,13 +23,13 @@ pub async fn open_dag(app: AppHandle) -> Result<Option<OpenedDocument>, String> 
             .dialog()
             .file()
             .set_title("Open DAG")
-            .add_filter("DAG document", &["json"])
+            .add_filter("DAG document", &["yaml", "yml", "json"])
             .blocking_pick_file()
         else {
             return Ok(None);
         };
         let path = selected.into_path().map_err(|error| error.to_string())?;
-        let document = open_document(&JsonFileStore::new(path.clone()))?;
+        let document = open_document(&FileStore::new(path.clone()))?;
         Ok(Some(OpenedDocument {
             document: DocumentData::from(&document),
             path: path.to_string_lossy().into_owned(),
@@ -51,8 +51,8 @@ pub async fn save_dag(
             .dialog()
             .file()
             .set_title("Save DAG")
-            .add_filter("DAG document", &["json"])
-            .set_file_name("Untitled.dag.json");
+            .add_filter("DAG document", &["yaml", "yml", "json"])
+            .set_file_name("Untitled.dag.yaml");
         if let Some(previous_path) = previous_path.as_deref().map(Path::new) {
             if let Some(name) = previous_path.file_name().and_then(|name| name.to_str()) {
                 dialog = dialog.set_file_name(name);
@@ -66,7 +66,7 @@ pub async fn save_dag(
             return Ok(None);
         };
         let path = selected.into_path().map_err(|error| error.to_string())?;
-        save_document(&JsonFileStore::new(path.clone()), &document)?;
+        save_document(&FileStore::new(path.clone()), &document)?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await

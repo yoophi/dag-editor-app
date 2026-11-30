@@ -23,17 +23,25 @@ impl DagNotifier for TauriNotifier {
     }
 }
 
-pub struct JsonFileStore {
+/// Reads and writes a document as YAML, or as JSON when the file is named `.json`.
+/// YAML is the default because it keeps a multi-line prompt readable as a block instead of one escaped line.
+// shortcut: a branch is written as a bare `yes`/`no`, a string in YAML 1.2 but a boolean to YAML 1.1 readers such as
+// PyYAML; rename the two values if these files ever need to be read by such tools
+pub struct FileStore {
     path: PathBuf,
 }
 
-impl JsonFileStore {
+impl FileStore {
     pub fn new(path: PathBuf) -> Self {
         Self { path }
     }
+
+    fn is_json(&self) -> bool {
+        self.path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    }
 }
 
-impl DocumentStore for JsonFileStore {
+impl DocumentStore for FileStore {
     fn read(&self) -> Result<Dag, String> {
         let file =
             File::open(&self.path).map_err(|error| format!("Could not open the file: {error}"))?;
@@ -44,8 +52,12 @@ impl DocumentStore for JsonFileStore {
         if contents.len() as u64 > MAX_DOCUMENT_BYTES {
             return Err("The document exceeds the 4 MiB file limit.".into());
         }
-        serde_json::from_slice::<DocumentData>(&contents)
-            .map(Into::into)
+        let data: Result<DocumentData, String> = if self.is_json() {
+            serde_json::from_slice(&contents).map_err(|error| error.to_string())
+        } else {
+            serde_norway::from_slice(&contents).map_err(|error| error.to_string())
+        };
+        data.map(Into::into)
             .map_err(|error| format!("The file is not a valid DAG document: {error}"))
     }
 
@@ -59,11 +71,17 @@ impl DocumentStore for JsonFileStore {
             .map_err(|error| format!("Could not create the save file: {error}"))?;
         {
             let mut writer = BufWriter::new(temp.as_file_mut());
-            serde_json::to_writer_pretty(&mut writer, &DocumentData::from(document))
-                .map_err(|error| format!("Could not write the document: {error}"))?;
+            let data = DocumentData::from(document);
+            if self.is_json() {
+                serde_json::to_writer_pretty(&mut writer, &data)
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| writer.write_all(b"\n").map_err(|error| error.to_string()))
+            } else {
+                serde_norway::to_writer(&mut writer, &data).map_err(|error| error.to_string())
+            }
+            .map_err(|error| format!("Could not write the document: {error}"))?;
             writer
-                .write_all(b"\n")
-                .and_then(|()| writer.flush())
+                .flush()
                 .map_err(|error| format!("Could not flush the document: {error}"))?;
         }
         temp.as_file()
@@ -87,7 +105,7 @@ mod tests {
     #[test]
     fn round_trip_overwrite_preserves_unicode_and_graph() {
         let directory = tempfile::tempdir().unwrap();
-        let store = JsonFileStore::new(directory.path().join("test.dag.json"));
+        let store = FileStore::new(directory.path().join("test.dag.json"));
         let mut document = parse(
             r##"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","shape":"step"},{"source":"b","target":"a","branch":"no","back":true,"bend":{"x":12.5,"y":-80}}],"blocks":[{"id":"g","title":"검증 구간","color":"#7c9cbf","x":-24,"y":-44,"width":400,"height":160,"locked":true}]}"##,
         );
@@ -105,7 +123,7 @@ mod tests {
     fn cyclic_graph_cannot_replace_a_saved_document() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("test.dag.json");
-        let store = JsonFileStore::new(path.clone());
+        let store = FileStore::new(path.clone());
         let mut document = parse(
             r#"{"version":1,"nodes":[{"id":"a","title":"A","x":0,"y":0},{"id":"b","title":"B","x":0,"y":0},{"id":"c","title":"C","x":0,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c"}]}"#,
         );
@@ -144,6 +162,28 @@ mod tests {
         // a nested DAG on a plain task, or a sub DAG without one, is malformed
         assert!(parse(r#"{"nodes":[{"id":"g","kind":"subdag","title":"묶음","x":0,"y":0}],"edges":[]}"#).validate().is_err());
         assert!(parse(r#"{"nodes":[{"id":"t","title":"T","x":0,"y":0,"dag":{"nodes":[],"edges":[]}}],"edges":[]}"#).validate().is_err());
+    }
+
+    #[test]
+    fn yaml_keeps_prompts_readable_and_round_trips() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("test.dag.yaml");
+        let store = FileStore::new(path.clone());
+        let document = parse(
+            r##"{"version":1,"nodes":[{"id":"ok","kind":"condition","title":"모두 통과?","prompt":"실패가 없는지 판단한다.\n3회 반복해도 안 되면 멈춘다.","x":0,"y":0},{"id":"fix","title":"수정: 원인만","x":-240,"y":28},{"id":"g","kind":"subdag","title":"묶음","x":240,"y":0,"dag":{"nodes":[{"id":"in","title":"안쪽","x":0,"y":0}],"edges":[]}}],"edges":[{"source":"fix","target":"ok","shape":"step"},{"source":"ok","target":"fix","branch":"no","back":true,"bend":{"x":0,"y":90}},{"source":"ok","target":"g","branch":"yes"}],"blocks":[{"id":"b","title":"반복 구간","color":"#7c9cbf","x":-264,"y":-44,"width":480,"height":180,"locked":true}]}"##,
+        );
+        save_document(&store, &document).unwrap();
+        assert_eq!(open_document(&store).unwrap(), document);
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        // the prompt is a block, each line as written, not one escaped string
+        assert!(text.contains("prompt: |-\n    실패가 없는지 판단한다.\n    3회 반복해도 안 되면 멈춘다.\n"), "{text}");
+        // a value another reader could take for a comment is quoted
+        assert!(text.contains("color: '#7c9cbf'"), "{text}");
+        // a hand-written file may leave out what has a default
+        let store = FileStore::new(directory.path().join("hand.yml"));
+        std::fs::write(&store.path, "nodes:\n  - {id: a, title: 직접 쓴 작업, x: 0, y: 0}\nedges: []\n").unwrap();
+        assert_eq!(open_document(&store).unwrap().nodes[0].title, "직접 쓴 작업");
     }
 
     #[test]
