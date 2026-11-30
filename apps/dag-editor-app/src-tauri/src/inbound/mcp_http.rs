@@ -65,7 +65,8 @@ Lay nodes out left to right: about 240 apart on x, about 120 apart on y for para
                                 "x": { "type": "number" },
                                 "y": { "type": "number" },
                                 "width": { "type": "number" },
-                                "height": { "type": "number" }
+                                "height": { "type": "number" },
+                                "locked": { "type": "boolean", "description": "True when the user locked the block so the nodes on it move with it. Keep it as read." }
                             }
                         }
                     },

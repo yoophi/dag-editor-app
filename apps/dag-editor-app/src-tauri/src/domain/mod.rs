@@ -27,6 +27,8 @@ pub struct Block {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+    /// Holds the nodes on it: they move with the block and cannot be picked one by one.
+    pub locked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
