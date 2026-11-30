@@ -67,6 +67,7 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 |---|---|
 | `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다. `format`으로 `markdown`(기본), `xml`, `checklist`를 고른다 |
 | `set_dag` | DAG 전체를 바꾼다. 캔버스에 바로 반영되고 사용자는 Cmd+Z로 되돌릴 수 있다 |
+| `add_node`, `update_node`, `connect`, `remove` | 일부만 고친다. 나머지 노드의 위치와 선 모양은 그대로 둔다 |
 
 브라우저 페이지가 쓰지 못하도록 `Origin` 헤더가 붙은 요청은 거부한다.
 

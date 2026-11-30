@@ -34,7 +34,7 @@ fn tools() -> Value {
         {
             "name": "set_dag",
             "description": "Replace the whole DAG shown in the PromptDAG desktop app; the canvas updates immediately and the user can keep editing it. \
-    To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
+    For a small change prefer `add_node`, `update_node`, `connect` and `remove`, which leave everything else as the user arranged it. \
     A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
     A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"then\" or \"else\". \
     The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
@@ -103,10 +103,71 @@ fn tools() -> Value {
                 }
             }
         }
+        ,{
+            "name": "add_node",
+            "description": "Add one node without touching the rest of the DAG or the user's layout. Give `after` to connect it from an existing node. Left without `x`/`y`, it is placed to the right of that node, or of everything.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "id": { "type": "string", "description": "Optional; one is made up when omitted and returned." },
+                    "title": { "type": "string" },
+                    "prompt": { "type": "string" },
+                    "kind": { "enum": ["task", "condition", "context"], "description": "Defaults to task." },
+                    "after": { "type": "string", "description": "Id of the node this one follows; a line is drawn from it." },
+                    "branch": { "enum": ["then", "else"], "description": "Needed when `after` is a condition." },
+                    "x": { "type": "number" },
+                    "y": { "type": "number" }
+                }
+            }
+        },
+        {
+            "name": "update_node",
+            "description": "Change fields of one node; fields not given stay as they are.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "prompt": { "type": "string" },
+                    "kind": { "enum": ["task", "condition", "context"] },
+                    "color": { "type": "string", "description": "#rrggbb" }
+                }
+            }
+        },
+        {
+            "name": "connect",
+            "description": "Draw a line from `source` to `target`: target then waits for source. Refused when it would make a cycle, unless it is a condition branch with `back: true`.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["source", "target"],
+                "properties": {
+                    "source": { "type": "string" },
+                    "target": { "type": "string" },
+                    "branch": { "enum": ["then", "else"], "description": "Required when source is a condition." },
+                    "back": { "type": "boolean" },
+                    "maxLoops": { "type": "integer" }
+                }
+            }
+        },
+        {
+            "name": "remove",
+            "description": "Remove a node together with its lines (`node`), or one line (`source` and `target`).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "node": { "type": "string" },
+                    "source": { "type": "string" },
+                    "target": { "type": "string" }
+                }
+            }
+        }
     ])
 }
 
 fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
+    let arguments = &params["arguments"];
     match params["name"].as_str().unwrap_or("") {
         "get_dag" => {
             let format = params["arguments"]["format"].as_str().unwrap_or("markdown");
@@ -130,8 +191,132 @@ fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
             live.replace(document)?;
             Ok(summary)
         }
+        "add_node" => edit(live, |document| {
+            let mut node = arguments.clone();
+            let nodes = document["nodes"].as_array().cloned().unwrap_or_default();
+            let after = node
+                .as_object_mut()
+                .and_then(|fields| fields.remove("after"));
+            let branch = node
+                .as_object_mut()
+                .and_then(|fields| fields.remove("branch"));
+            if node.get("id").is_none() {
+                let taken = |id: &str| nodes.iter().any(|other| other["id"] == id);
+                let free = (nodes.len() + 1..)
+                    .map(|number| format!("node-{number}"))
+                    .find(|id| !taken(id));
+                node["id"] = json!(free);
+            }
+            // left unplaced, it goes to the right of the node it follows, or of everything
+            let anchor = after
+                .as_ref()
+                .and_then(|id| nodes.iter().find(|other| &other["id"] == id));
+            let rightmost = nodes
+                .iter()
+                .max_by(|a, b| a["x"].as_f64().partial_cmp(&b["x"].as_f64()).unwrap());
+            if let (Some(beside), Some(fields)) = (anchor.or(rightmost), node.as_object_mut()) {
+                fields
+                    .entry("x")
+                    .or_insert(json!(beside["x"].as_f64().unwrap_or(0.0) + 240.0));
+                fields.entry("y").or_insert(beside["y"].clone());
+            }
+            let id = node["id"].clone();
+            push(document, "nodes", node);
+            if let Some(source) = after {
+                let mut edge = json!({ "source": source, "target": id });
+                if let Some(branch) = branch {
+                    edge["branch"] = branch;
+                }
+                push(document, "edges", edge);
+            }
+            Ok(format!("ok: added node {id}"))
+        }),
+        "update_node" => edit(live, |document| {
+            let id = &arguments["id"];
+            let node = document["nodes"]
+                .as_array_mut()
+                .and_then(|nodes| nodes.iter_mut().find(|node| &node["id"] == id))
+                .ok_or(format!("no node {id}"))?;
+            for (field, value) in arguments.as_object().into_iter().flatten() {
+                node[field] = value.clone();
+            }
+            Ok(format!("ok: updated node {id}"))
+        }),
+        "connect" => edit(live, |document| {
+            push(document, "edges", arguments.clone());
+            Ok(format!(
+                "ok: connected {} to {}",
+                arguments["source"], arguments["target"]
+            ))
+        }),
+        "remove" => edit(live, |document| {
+            let (node, source, target) = (
+                &arguments["node"],
+                &arguments["source"],
+                &arguments["target"],
+            );
+            let before = (count(document, "nodes"), count(document, "edges"));
+            if !node.is_null() {
+                keep(document, "nodes", |other| &other["id"] != node);
+                keep(document, "edges", |edge| {
+                    &edge["source"] != node && &edge["target"] != node
+                });
+            } else {
+                keep(document, "edges", |edge| {
+                    !(&edge["source"] == source && &edge["target"] == target)
+                });
+            }
+            let removed = (
+                before.0 - count(document, "nodes"),
+                before.1 - count(document, "edges"),
+            );
+            if removed == (0, 0) {
+                return Err(
+                    "nothing to remove: name a `node`, or the `source` and `target` of a line"
+                        .into(),
+                );
+            }
+            Ok(format!(
+                "ok: removed {} nodes and {} lines",
+                removed.0, removed.1
+            ))
+        }),
         name => Err(format!("unknown tool: {name}")),
     }
+}
+
+/// A partial edit: the current DAG as JSON, changed in place, then parsed and validated like a whole one.
+/// A change that leaves the DAG invalid is refused and nothing moves.
+fn edit(
+    live: &LiveDag,
+    change: impl FnOnce(&mut Value) -> Result<String, String>,
+) -> Result<String, String> {
+    let mut summary = String::new();
+    live.edit(|current| {
+        let mut document =
+            serde_json::to_value(DocumentData::from(current)).map_err(|error| error.to_string())?;
+        summary = change(&mut document)?;
+        let data: DocumentData =
+            serde_json::from_value(document).map_err(|error| error.to_string())?;
+        Ok(Dag::from(data))
+    })?;
+    Ok(summary)
+}
+
+fn push(document: &mut Value, list: &str, item: Value) {
+    if let Some(items) = document[list].as_array_mut() {
+        items.push(item);
+    }
+}
+
+fn keep(document: &mut Value, list: &str, wanted: impl Fn(&Value) -> bool) {
+    if let Some(items) = document[list].as_array_mut() {
+        items.retain(wanted);
+    }
+}
+
+fn count(document: &Value, list: &str) -> usize {
+    document[list].as_array().map_or(0, Vec::len)
 }
 
 /// One JSON-RPC message in, one out. `None` for notifications.
@@ -216,7 +401,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            2
+            6
         );
         assert_eq!(
             rpc(&live, &json!({ "id": 2, "method": "nope" })).unwrap()["error"]["code"],
@@ -300,5 +485,62 @@ mod tests {
             read(&live)["dag"]["nodes"][0]["title"],
             "사용자가 고친 제목"
         );
+
+        // partial edits leave the rest of the DAG, its positions and its line shapes, exactly as they were
+        let before = read(&live)["dag"].clone();
+        let added = tool(
+            &live,
+            "add_node",
+            json!({ "title": "검증", "after": "ok", "branch": "then" }),
+        );
+        assert_eq!(added["content"][0]["text"], "ok: added node \"node-3\"");
+        assert_eq!(
+            tool(
+                &live,
+                "update_node",
+                json!({ "id": "node-3", "prompt": "테스트를 돌린다" })
+            )["isError"],
+            false
+        );
+        let after = read(&live)["dag"].clone();
+        assert_eq!(
+            after["nodes"].as_array().unwrap()[..2],
+            before["nodes"].as_array().unwrap()[..]
+        );
+        assert_eq!(
+            after["edges"].as_array().unwrap()[..2],
+            before["edges"].as_array().unwrap()[..]
+        );
+        assert_eq!(
+            after["nodes"][2],
+            json!({ "id": "node-3", "kind": "task", "title": "검증", "prompt": "테스트를 돌린다", "x": 480.0, "y": 0.0 })
+        );
+        assert_eq!(
+            after["edges"][2],
+            json!({ "source": "ok", "target": "node-3", "branch": "then" })
+        );
+        // a change that would break the DAG is refused whole
+        assert_eq!(
+            tool(
+                &live,
+                "connect",
+                json!({ "source": "node-3", "target": "do" })
+            )["isError"],
+            true
+        );
+        assert_eq!(
+            tool(&live, "update_node", json!({ "id": "nope", "title": "x" }))["isError"],
+            true
+        );
+        assert_eq!(
+            tool(&live, "remove", json!({ "node": "nope" }))["isError"],
+            true
+        );
+        assert_eq!(read(&live)["dag"], after);
+        assert_eq!(
+            tool(&live, "remove", json!({ "node": "node-3" }))["content"][0]["text"],
+            "ok: removed 1 nodes and 1 lines"
+        );
+        assert_eq!(read(&live)["dag"], before);
     }
 }
