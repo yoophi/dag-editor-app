@@ -132,14 +132,20 @@ export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64]
  * Lays the chosen nodes out as vertical stacks, starting from their top-left corner: steps that follow one
  * another go straight down a column, and every extra line out of a step starts a new column to its right.
  * Nodes that were not chosen, and the lines that reach them, are left alone.
+ * A stack reads top to bottom, so the chosen nodes must start with a single step and finish on a single step;
+ * otherwise the reason comes back as text.
  */
-export function stackVertically(whole: Dag, ids: Set<string>): Dag {
+export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
   const dag = {
     ...whole,
     nodes: whole.nodes.filter((node) => ids.has(node.id)),
     edges: whole.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
   };
-  if (dag.nodes.length === 0) return whole;
+  if (dag.nodes.length === 0) return "스택으로 정리할 노드를 선택하세요.";
+  const { firsts, lasts } = ends(dag);
+  if (firsts.length !== 1 || lasts.length !== 1) {
+    return `스택은 입력과 출력이 하나씩이어야 합니다. 선택한 노드에는 시작 작업이 ${firsts.length}개, 마지막 작업이 ${lasts.length}개 있습니다.`;
+  }
   const left = Math.min(...dag.nodes.map((node) => node.x));
   const top = Math.min(...dag.nodes.map((node) => node.y));
   const forward = dag.edges.filter((edge) => !edge.back);

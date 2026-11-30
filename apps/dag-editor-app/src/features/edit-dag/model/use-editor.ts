@@ -245,9 +245,11 @@ export function useEditor() {
     },
     canStack: nodes.filter((node) => node.selected && node.type !== "block").length > 1,
     /** Rearranges the selected nodes into vertical stacks, in place. */
-    stackSelected: () => show(
-      stackVertically(view, new Set(nodes.filter((node) => node.selected).map((node) => node.id))), stack, false,
-    ),
+    stackSelected: () => {
+      const stacked = stackVertically(view, new Set(nodes.filter((node) => node.selected).map((node) => node.id)));
+      if (typeof stacked === "string") return setError(stacked);
+      show(stacked, stack, false);
+    },
     /** Selects every node that can be selected, or clears the selection of nodes and lines. */
     selectAll: (on: boolean) => {
       setNodes((current) => current.map((node) => ({ ...node, selected: on && node.selectable !== false })));
