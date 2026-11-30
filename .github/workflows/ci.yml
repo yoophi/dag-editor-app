@@ -35,13 +35,19 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Set up Rust
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
       - name: Check TypeScript
         run: pnpm check-types
+
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run strict Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test frontend and Rust workspace
         run: pnpm test
