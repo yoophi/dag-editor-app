@@ -1,0 +1,12 @@
+{
+  "name": "prompt-dag",
+  "interface": { "displayName": "PromptDAG" },
+  "plugins": [
+    {
+      "name": "prompt-dag",
+      "source": { "source": "local", "path": "./plugins/codex" },
+      "category": "Developer Tools",
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" }
+    }
+  ]
+}

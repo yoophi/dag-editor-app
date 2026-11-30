@@ -39,6 +39,7 @@ export function useEditor() {
   const [documentKey, setDocumentKey] = useState(0);
   const [guides, setGuides] = useState<Guides>({});
   const [linked, setLinked] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // the starter until the app's template files are read; outside the app (a browser) it stays that way
@@ -82,28 +83,42 @@ export function useEditor() {
   // coding agents work on the same DAG over MCP: their replacement lands here, every edit here is reported back
   useEffect(() => {
     if (!isTauri()) return;
-    const apply = (document: Dag) => show(document, []);
-    const stop = onAgentDocument((document) => {
-      // through the canvas form and back, so both sides are written the same way before they are compared
+    let disposed = false;
+    let latestRevision = -1;
+    const stop = onAgentDocument(({ document, revision }) => {
+      if (disposed || revision <= latestRevision) return;
+      latestRevision = revision;
       const next = fromDag(document);
       const changed = changedNodes(latest.current, toDag(next.nodes, next.edges));
-      apply(document);
-      // the user did not do this: say so, and offer the way back
+      show(document, []);
+      setRevision(revision);
       setNotice(`에이전트가 캔버스를 바꿨습니다 (노드 ${changed}개 변경).`);
     });
-    // pick up a DAG an agent set before this window was listening, and only then start reporting ours
-    void liveDocument()
-      .then((document) => { if (document.nodes.length > 0) apply(document); })
-      .finally(() => setLinked(true));
-    return () => void stop.then((unlisten) => unlisten());
+    // Subscribe first so an agent can write as soon as open_window returns.
+    void stop.then(() => liveDocument()).then((saved) => {
+      if (disposed) return;
+      if (saved) {
+        setPath(saved.path);
+        if (saved.revision > latestRevision) {
+          latestRevision = saved.revision;
+          show(saved.document, []);
+          setRevision(saved.revision);
+        }
+      }
+      setLinked(true);
+    }).catch((cause: unknown) => { if (!disposed) setError(String(cause)); });
+    return () => {
+      disposed = true;
+      void stop.then((unlisten) => unlisten()).catch(() => {});
+    };
   }, [setNodes, setEdges]);
 
   useEffect(() => {
     if (!isTauri() || !linked) return;
     // a DAG that is invalid for a moment (say, a title being retyped) is not reported; agents keep the last valid one
-    const timer = setTimeout(() => void syncDocument(dag, prompts).catch(() => {}), 200);
+    const timer = setTimeout(() => void syncDocument(dag, prompts, path, revision).catch(() => {}), 200);
     return () => clearTimeout(timer);
-  }, [snapshot, linked]);
+  }, [snapshot, linked, path, revision]);
 
   /** Puts a DAG on the canvas. Inside a sub DAG (`frames` not empty) it is framed by ghosts for its surroundings. */
   function show(document: Dag, frames: typeof stack, refit = true) {

@@ -1,0 +1,7 @@
+{
+  "name": "prompt-dag",
+  "version": "0.1.0",
+  "description": "Read and edit plans in the PromptDAG desktop app. Call get_instructions for the current editor guide.",
+  "author": { "name": "yoophi" },
+  "mcpServers": "./.mcp.json"
+}

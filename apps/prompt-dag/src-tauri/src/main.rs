@@ -6,14 +6,19 @@ mod inbound;
 mod infrastructure;
 
 use application::DocumentWindows;
+use std::sync::Arc;
 use tauri::{
     menu::{Menu, MenuItem, WINDOW_SUBMENU_ID},
     AppHandle, Manager, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 
+fn document_window_title(id: &str) -> String {
+    format!("PromptDAG · {id}")
+}
+
 fn open_document_window(app: &AppHandle) -> tauri::Result<String> {
-    let windows = app.state::<DocumentWindows>();
+    let windows = app.state::<Arc<DocumentWindows>>();
     let id = windows.register(|id| {
         Box::new(infrastructure::TauriNotifier {
             app: app.clone(),
@@ -22,7 +27,7 @@ fn open_document_window(app: &AppHandle) -> tauri::Result<String> {
     });
     let mut config = app.config().app.windows[0].clone();
     config.label = id.clone();
-    config.title = format!("PromptDAG · {id}");
+    config.title = document_window_title(&id);
     if let Err(error) =
         WebviewWindowBuilder::from_config(app, &config).and_then(|builder| builder.build())
     {
@@ -66,13 +71,19 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Destroyed) {
-                window.state::<DocumentWindows>().remove(window.label());
+                window
+                    .state::<Arc<DocumentWindows>>()
+                    .remove(window.label());
             }
         })
         .setup(|app| {
-            app.manage(DocumentWindows::default());
-            let initial = open_document_window(app.handle())?;
-            let live = app.state::<DocumentWindows>().get(&initial)?;
+            let windows = Arc::new(DocumentWindows::default());
+            app.manage(windows.clone());
+            open_document_window(app.handle())?;
+            let handle = app.handle().clone();
+            let router = inbound::mcp_http::router(windows, move || {
+                open_document_window(&handle).map_err(|error| error.to_string())
+            });
 
             // bind here so a busy port fails the launch loudly instead of leaving a dead MCP endpoint
             // PROMPT_DAG_MCP_ADDR moves it, for a second copy of the app or the smoke test
@@ -81,9 +92,7 @@ fn main() {
             listener.set_nonblocking(true)?;
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-                axum::serve(listener, inbound::mcp_http::router(live))
-                    .await
-                    .unwrap();
+                axum::serve(listener, router).await.unwrap();
             });
             Ok(())
         })
