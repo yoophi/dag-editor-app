@@ -66,27 +66,51 @@ pnpm dev
 
 ## 에이전트 연결 (MCP)
 
-앱이 켜져 있는 동안 `127.0.0.1:7438`에서 MCP 서버가 돈다. 저장소에는 `.mcp.json`이 들어 있고, 다른 프로젝트에서는 아래처럼 연결한다.
+앱이 켜져 있는 동안 `127.0.0.1:7438`에서 MCP 서버가 돈다. 도구와 그 사용 지침을 함께 제공한다.
+
+### Claude Code
+
+플러그인 하나로 MCP 서버와 스킬이 같이 설치된다.
 
 ```sh
+claude plugin marketplace add yoophi/prompt-dag
+claude plugin install prompt-dag@prompt-dag --scope user
+```
+
+이 저장소 안에서는 설치하지 않아도 된다. `.mcp.json`과 `.claude/skills/prompt-dag`가 이미 들어 있다.
+
+### Codex와 그 밖의 에이전트
+
+MCP 서버만 연결하면 된다. 지침은 서버가 내려준다.
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.prompt_dag]
+url = "http://127.0.0.1:7438/mcp"
+```
+
+```sh
+# Claude Code에서 플러그인 없이 연결할 때
 claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 ```
 
+### 지침이 전달되는 방식
+
+지침의 원문은 `plugins/claude/skills/prompt-dag/SKILL.md` 하나다. 두 길로 에이전트에 닿는다.
+
+- **서버**: 연결할 때 MCP `instructions`로 "먼저 `get_instructions`를 부르라"고 알리고, `get_instructions` 도구가 전문을 돌려준다. 스킬 형식을 모르는 에이전트도 받는다. 앱에 들어 있어서 도구와 지침의 버전이 어긋나지 않는다.
+- **Claude Code 스킬**: 플러그인에 같은 파일이 스킬로 들어 있어, 사용자가 "dag에 표시"처럼 말하면 자동으로 켜진다.
+
+### 도구
+
 | 도구 | 하는 일 |
 |---|---|
+| `get_instructions` | 이 도구들을 쓰는 지침 전문 |
 | `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다. `format`으로 `markdown`(기본), `xml`, `checklist`를 고른다 |
 | `set_dag` | DAG 전체를 바꾼다. 캔버스에 바로 반영되고 사용자는 Cmd+Z로 되돌릴 수 있다 |
 | `add_node`, `update_node`, `connect`, `remove` | 일부만 고친다. 나머지 노드의 위치와 선 모양은 그대로 둔다 |
 
 브라우저 페이지가 쓰지 못하도록 `Origin` 헤더가 붙은 요청은 거부한다.
-
-### 에이전트 스킬
-
-`skills/prompt-dag/SKILL.md`에 에이전트가 이 도구들을 쓰는 지침이 있다(언제 먼저 읽는지, 노드와 분기를 어떻게 쓰는지, 배치 규칙). 이 저장소에서는 `.claude/skills/prompt-dag` 심볼릭 링크로 바로 켜진다. 다른 프로젝트에서 쓰려면 전역으로 연결한다.
-
-```sh
-ln -s "$PWD/skills/prompt-dag" ~/.claude/skills/prompt-dag
-```
 
 ## 문서 형식
 
