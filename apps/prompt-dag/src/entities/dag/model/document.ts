@@ -214,20 +214,30 @@ function composeSteps(whole: Dag, prefix: string, depth: number, seen: Seen): st
   const numbers = new Map(order.map((node, index) => [node.id, `${prefix}${index + 1}`]));
   const position = new Map(order.map((node, index) => [node.id, index]));
   const forward = dag.edges.filter((edge) => !edge.back);
-  // a node's stage is how many steps must finish before it; nodes in one stage never depend on each other
-  // shortcut: stages miss a few independent pairs (a lone node next to a long chain), list every unreachable pair if that matters
-  const stage = new Map<string, number>();
-  for (const node of order) {
-    stage.set(node.id, Math.max(0, ...forward.filter((edge) => edge.target === node.id).map((edge) => stage.get(edge.source)! + 1)));
+  // every step a step leads to, however far: two steps can run side by side when neither leads to the other
+  const reach = new Map<string, Set<string>>();
+  for (const node of [...order].reverse()) {
+    const ahead = new Set<string>();
+    for (const edge of forward) {
+      if (edge.source !== node.id) continue;
+      ahead.add(edge.target);
+      for (const further of reach.get(edge.target) ?? []) ahead.add(further);
+    }
+    reach.set(node.id, ahead);
   }
   // the two exits of one condition are alternatives, not parallel work
-  const alternatives = (a: string, b: string) => forward.some((edge) =>
-    edge.branch && edge.target === a && forward.some((other) => other.branch && other.source === edge.source && other.target === b));
+  const rivals = new Map<string, Set<string>>();
+  const branches = forward.filter((edge) => edge.branch);
+  for (const edge of branches) {
+    const others = branches.filter((other) => other.source === edge.source && other.target !== edge.target);
+    rivals.set(edge.target, new Set([...(rivals.get(edge.target) ?? []), ...others.map((other) => other.target)]));
+  }
+  const alternatives = (a: string, b: string) => rivals.get(a)?.has(b) ?? false;
   seen.condition ||= dag.nodes.some((node) => node.kind === "condition");
   seen.back ||= dag.edges.some((edge) => edge.back);
   return order.map((node) => {
     const together = order
-      .filter((other) => other !== node && stage.get(other.id) === stage.get(node.id) && !alternatives(node.id, other.id))
+      .filter((other) => other !== node && !reach.get(node.id)!.has(other.id) && !reach.get(other.id)!.has(node.id) && !alternatives(node.id, other.id))
       .map((other) => numbers.get(other.id)!);
     seen.parallel ||= together.length > 0;
     const requires = dag.edges
@@ -244,7 +254,10 @@ function composeSteps(whole: Dag, prefix: string, depth: number, seen: Seen): st
     return [
       `${"#".repeat(Math.min(6, depth + 2))} ${numbers.get(node.id)}. ${label}${node.title}`,
       requires.length > 0 ? `선행 작업: ${requires.join(", ")}` : "",
-      together.length > 0 ? `병렬 진행 가능: ${together.join(", ")}` : "",
+      // a step next to a big graph could name hundreds of others; past a handful the list stops helping
+      together.length > 0
+        ? `병렬 진행 가능: ${together.slice(0, 8).join(", ")}${together.length > 8 ? ` 외 ${together.length - 8}개` : ""}`
+        : "",
       whole.edges.some((edge) => guides.has(edge.source) && edge.target === node.id)
         ? `참고 컨텍스트: ${whole.edges.filter((edge) => guides.has(edge.source) && edge.target === node.id).map((edge) => guides.get(edge.source)).join(", ")}`
         : "",

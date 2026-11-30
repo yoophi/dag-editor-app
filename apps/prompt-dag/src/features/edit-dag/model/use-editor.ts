@@ -23,7 +23,10 @@ export function useEditor() {
     nodes: frame.parent.nodes.map((node) => node.id === frame.id ? { ...node, dag: inner } : node),
   }), view), [view, stack]);
   const snapshot = useMemo(() => JSON.stringify(dag), [dag]);
-  const prompt = useMemo(() => composePrompt(dag), [dag]);
+  // moving things around does not change the prompt, so it is only recomposed when the structure or wording does
+  const structure = useMemo(() => JSON.stringify(dag, (key, value) =>
+    key === "x" || key === "y" || key === "bend" || key === "width" || key === "height" ? undefined : value), [dag]);
+  const prompt = useMemo(() => composePrompt(dag), [structure]);
   const [saved, setSaved] = useState(snapshot);
   const [documentKey, setDocumentKey] = useState(0);
   const [guides, setGuides] = useState<Guides>({});
