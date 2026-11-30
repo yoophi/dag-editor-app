@@ -20,7 +20,9 @@ fn main() {
             app.manage(live.clone());
 
             // bind here so a busy port fails the launch loudly instead of leaving a dead MCP endpoint
-            let listener = std::net::TcpListener::bind(MCP_ADDR)?;
+            // PROMPT_DAG_MCP_ADDR moves it, for a second copy of the app or the smoke test
+            let address = std::env::var("PROMPT_DAG_MCP_ADDR").unwrap_or_else(|_| MCP_ADDR.into());
+            let listener = std::net::TcpListener::bind(address)?;
             listener.set_nonblocking(true)?;
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener).unwrap();
