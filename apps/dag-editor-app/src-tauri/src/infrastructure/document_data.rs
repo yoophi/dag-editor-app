@@ -52,6 +52,8 @@ struct EdgeData {
     back: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bend: Option<PointData>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    step: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -85,6 +87,7 @@ impl From<DocumentData> for Dag {
                     branch: edge.branch.map(|branch| branch.0),
                     back: edge.back,
                     bend: edge.bend.map(|point| (point.x, point.y)),
+                    step: edge.step,
                 })
                 .collect(),
         }
@@ -116,6 +119,7 @@ impl From<&Dag> for DocumentData {
                     branch: edge.branch.map(BranchValue),
                     back: edge.back,
                     bend: edge.bend.map(|(x, y)| PointData { x, y }),
+                    step: edge.step,
                 })
                 .collect(),
         }

@@ -60,6 +60,7 @@ Lay nodes out left to right: about 240 apart on x, about 120 apart on y for para
                                 "target": { "type": "string" },
                                 "branch": { "enum": ["yes", "no"], "description": "Required when source is a condition, forbidden otherwise." },
                                 "back": { "type": "boolean", "description": "True for a condition branch that loops back to an earlier node." },
+                                "step": { "type": "boolean", "description": "True to draw this line with right-angle turns instead of a curve." },
                                 "bend": {
                                     "type": "object",
                                     "description": "Where the user dragged this line, as an offset from the midpoint of its ends. Keep it as read; omit for new edges.",
@@ -176,7 +177,7 @@ mod tests {
                 { "id": "ok", "kind": "condition", "title": "통과?", "x": 240, "y": 0 }
             ],
             "edges": [
-                { "source": "do", "target": "ok" },
+                { "source": "do", "target": "ok", "step": true },
                 { "source": "ok", "target": "do", "branch": "no", "back": true }
             ]
         });
@@ -184,6 +185,8 @@ mod tests {
         assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
         let shown = read(&live);
         assert_eq!((shown["dag"]["nodes"][1]["kind"].as_str(), shown["dag"]["edges"][1]["back"].as_bool()), (Some("condition"), Some(true)));
+        // a curved line stays out of the output, a right-angle one is kept
+        assert_eq!((&shown["dag"]["edges"][0]["step"], &shown["dag"]["edges"][1].get("step")), (&json!(true), &None));
 
         // the webview syncs the user's edit and the composed prompt back; agents then read both
         let mut edited: DocumentData = serde_json::from_value(shown["dag"].clone()).unwrap();

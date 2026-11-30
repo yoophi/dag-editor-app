@@ -3,7 +3,7 @@ import "@xyflow/react/dist/style.css";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
 } from "lucide-react";
-import { Copy, FolderOpen, GitFork, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { Copy, CornerDownRight, FolderOpen, GitFork, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, ConditionNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -102,6 +102,16 @@ export function EditorPage() {
                   <Icon size={16} />
                 </button>
               ))}
+              <span className="editor-divider" />
+              <button
+                type="button"
+                aria-pressed={editor.rightAngle}
+                aria-label="직각 연결선"
+                title="선택한 선을 직각/곡선으로 전환 (선택이 없으면 전체)"
+                onClick={editor.toggleRightAngle}
+              >
+                <CornerDownRight size={16} />
+              </button>
             </Panel>
             <ViewportPortal>
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}

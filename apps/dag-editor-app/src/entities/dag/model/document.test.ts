@@ -43,7 +43,7 @@ test("a back edge loops without breaking the order", () => {
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);
-    const bent: Dag = { ...dag, edges: dag.edges.map((edge) => ({ ...edge, bend: { x: 12, y: -40 } })) };
+    const bent: Dag = { ...dag, edges: dag.edges.map((edge, index) => ({ ...edge, bend: { x: 12, y: -40 }, step: index % 2 === 0 || undefined })) };
     const flow = fromDag(bent);
     expect(toDag(flow.nodes, flow.edges)).toEqual(bent);
   }

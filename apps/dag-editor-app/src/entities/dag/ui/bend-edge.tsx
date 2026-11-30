@@ -1,4 +1,4 @@
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, useReactFlow, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, Position, getBezierPath, getSmoothStepPath, useReactFlow, type EdgeProps } from "@xyflow/react";
 import { useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { DagEdge } from "../model/document";
 import "./bend-edge.css";
@@ -15,8 +15,18 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
   const midX = (sourceX + targetX) / 2;
   const midY = (sourceY + targetY) / 2;
   const bend = data?.bend;
-  let [path, gripX, gripY] = getBezierPath(props);
-  if (bend) {
+  let [path, gripX, gripY] = data?.step
+    // right angles: the grip slides the middle segment, so the bend becomes that segment's position
+    ? getSmoothStepPath({ ...props, borderRadius: 0, centerX: midX + (bend?.x ?? 0), centerY: midY + (bend?.y ?? 0) })
+    : getBezierPath(props);
+  if (bend && data?.step && props.sourcePosition === Position.Bottom) {
+    // React Flow ignores the centre for a line that leaves downwards (a condition's 거짓 exit), so route it by hand:
+    // down to the grip's height, across, then into the target from its left
+    const entry = targetX - 20;
+    gripX = (sourceX + entry) / 2;
+    gripY = midY + bend.y;
+    path = `M ${sourceX},${sourceY} V ${gripY} H ${entry} V ${targetY} H ${targetX}`;
+  } else if (bend && !data?.step) {
     gripX = midX + bend.x;
     gripY = midY + bend.y;
     // a quadratic curve whose control point makes it pass through the grip at its halfway mark

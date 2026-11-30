@@ -78,7 +78,8 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
   overflow-wrap: anywhere;
 }
 
-.editor-align { display: flex; gap: 4px; }
+.editor-align { display: flex; align-items: center; gap: 4px; }
+.editor .editor-align button[aria-pressed="true"] { color: #fff8e8; background: #3a4f3e; }
 .editor .editor-align button { width: 30px; height: 30px; padding: 0; justify-content: center; }
 /* shortcut: a 20,000px line stands in for an infinite one, compute it from the viewport if graphs ever span more */
 .editor-guide { position: absolute; background: #d9480f; pointer-events: none; }

@@ -27,6 +27,7 @@ export function useEditor() {
   const busy = useRef(false);
   const dropPosition = useRef<{ x: number; y: number } | null>(null);
   const forward = edges.filter((edge) => !edge.animated);
+  const allStep = edges.length > 0 && edges.every((edge) => edge.data?.step);
   const dirty = snapshot !== saved;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -130,6 +131,13 @@ export function useEditor() {
       }
       onNodesChange(changes);
     },
+    rightAngle: (edges.some((edge) => edge.selected) ? edges.filter((edge) => edge.selected) : edges).every((edge) => edge.data?.step) && edges.length > 0,
+    /** Switches the selected lines, or all of them when none is selected, between curves and right angles. */
+    toggleRightAngle: () => setEdges((current) => {
+      const targets = current.some((edge) => edge.selected) ? current.filter((edge) => edge.selected) : current;
+      const step = !targets.every((edge) => edge.data?.step) || undefined;
+      return current.map((edge) => targets.includes(edge) ? { ...edge, data: { ...edge.data, step } } : edge);
+    }),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
     selected: nodes.find((node) => node.selected),
     prompt,
@@ -145,7 +153,8 @@ export function useEditor() {
     connect: ({ source, target, sourceHandle }: Connection) => setEdges((current) => addEdge(fromDag({
       version: 1,
       nodes: [],
-      edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined }],
+      // a new line follows the others when they are all right-angled
+      edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, step: allStep || undefined }],
     }).edges[0], current)),
     addNode: (kind?: "condition") => {
       if (nodes.length >= maxNodes) return;
