@@ -153,6 +153,10 @@ edges:
 - 버전 1 파일(분기 값이 `yes`/`no`)도 그대로 열리고, 저장하면 버전 2가 된다.
 - `shape`(`curve`, `straight`, `step`), `bend`, 노드의 `color`, 배경 `blocks`는 모양만 정하고 순서에는 영향이 없다.
 
+## 개선 계획
+
+이 프로젝트의 작업 계획은 `plans/improvement-plan.dag.yaml`에 DAG로 들어 있다. 앱의 `열기`로 열면 끝난 작업과 남은 작업, 그 의존 관계가 보인다.
+
 ## 구조
 
 프런트엔드는 Feature-Sliced Design, 백엔드는 헥사고날 구조를 따른다.
