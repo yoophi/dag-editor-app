@@ -37,6 +37,8 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
       if (!props.sourceHandleId) ends = { ...ends, sourceX: fromX, sourceY: bottom, sourcePosition: Position.Bottom };
     }
   }
+  // how many of the two steps this line joins are finished, for the canvas's "finished work" view setting
+  const finished = Number(!!from?.data.done) + Number(!!to?.data.done);
   const { sourceX, sourceY, targetX, targetY } = ends;
   const stacked = ends.targetPosition === Position.Top;
   const midX = (sourceX + targetX) / 2;
@@ -98,7 +100,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
 
   return (
     <>
-      <g onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <g data-finished={finished} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
         <BaseEdge id={id} path={path} markerEnd={markerEnd} />
       </g>
       <EdgeLabelRenderer>
@@ -107,6 +109,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
             key={index}
             className="bend-edge-grip nodrag nopan"
             data-hovered={hovered}
+            data-finished={finished}
             style={{ transform: `translate(-50%, -50%) translate(${grip.x}px, ${grip.y}px)` }}
             tabIndex={0}
             role="slider"
