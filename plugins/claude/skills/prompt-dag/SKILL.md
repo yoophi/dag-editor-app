@@ -45,6 +45,14 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 - `title`은 짧게(160자 이하), `prompt`에는 그 단계에서 할 일과 완료 조건을 사용자의 언어로 쓴다.
 - 작업을 잘게 쪼개되, 한 노드는 한 번에 끝낼 수 있는 일이어야 한다.
 
+## 실행 보기
+
+창을 정한 뒤 `set_run_mode`에 같은 `window`와 `active: true`를 보낸다. 실행 중에도 작업의 진행은 `update_node`의 `status`로 보고한다. 구조 편집은 실행 보기를 끝낸 뒤에 한다.
+
+- 단계가 실패하면 `report_run`에 `window`, 최상위 노드 ID인 `node`, 구체적인 실패 사유인 `reason`을 보낸다.
+- 조건을 평가한 뒤에는 조건 ID와 `branch: "then"` 또는 `"else"`를 보낸다. 되돌아가는 선을 탔으면 1부터 세는 `iteration`도 보낸다.
+- 같은 창에서 `get_dag`의 `runState`로 보고를 확인한다. 재시도할 때 해당 노드의 보고를 지우려면 `report_run`에 `window`와 `node`만 보낸다. `set_run_mode`에 `active: false`를 보내면 그 창의 실행 보고가 모두 지워진다.
+
 ## 선
 
 - `source`가 끝나야 `target`을 시작한다. 서로 이어지지 않은 작업은 프롬프트에 "병렬 진행 가능"으로 나온다. 순서가 필요 없으면 잇지 않는다.

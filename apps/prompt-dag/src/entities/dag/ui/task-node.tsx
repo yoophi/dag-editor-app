@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { Check, Play } from "lucide-react";
 import type { DagNode } from "../model/document";
+import { NodeFailure } from "./run-report";
 import { useNeighbourColor } from "./hovered";
 import "./task-node.css";
 
@@ -10,6 +11,7 @@ export function TaskNode({ id, data }: NodeProps<DagNode>) {
   return (
     <div className="task-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} style={{ background: hoverColor ?? data.color }}>
       <Handle type="target" position={Position.Left} />
+      <NodeFailure id={id} />
       <span className="node-id">{id}</span>
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
       {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}

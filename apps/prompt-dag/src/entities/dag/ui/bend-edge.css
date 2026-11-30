@@ -15,3 +15,16 @@
 /* an unlabelled line shows its grip only while the line or the grip is hovered, focused or dragged */
 .bend-edge-grip:empty { width: 11px; height: 11px; padding: 0; border-radius: 50%; border-color: #96653f; opacity: 0; }
 .bend-edge-grip[data-hovered="true"], .bend-edge-grip:hover, .bend-edge-grip:active, .bend-edge-grip:focus-visible { opacity: 1; }
+
+.run-edge-label {
+  position: absolute;
+  padding: 1px 6px;
+  border: 1px solid #c9c4b4;
+  border-radius: 9px;
+  background: #fff;
+  color: #5c3d0a;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.run-edge-label[data-taken="true"] { color: white; background: #17634b; border-color: #17634b; font-weight: 700; }
+.editor .react-flow__edge g[data-taken="true"] .react-flow__edge-path { stroke: #17634b; stroke-width: 4; }

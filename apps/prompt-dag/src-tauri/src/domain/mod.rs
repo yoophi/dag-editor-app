@@ -8,7 +8,7 @@ const MAX_PROMPT_LENGTH: usize = 20_000;
 const MAX_BLOCKS: usize = 200;
 const MAX_NESTING: usize = 8;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Dag {
     pub version: u8,
     pub nodes: Vec<Node>,
@@ -19,7 +19,7 @@ pub struct Dag {
 }
 
 /// A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Block {
     pub id: String,
     pub title: String,
@@ -51,13 +51,14 @@ pub enum Status {
     Done,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Branch {
     Then,
     Else,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub id: String,
     pub kind: Kind,
@@ -75,7 +76,7 @@ pub struct Node {
     pub status: Status,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Edge {
     pub source: String,
     pub target: String,
@@ -113,6 +114,25 @@ impl Dag {
             blocks: Vec::new(),
             serial: None,
         }
+    }
+
+    /// During a run, the editor may update step statuses while the rest of the document is locked.
+    pub fn permits_run_sync(&self, proposed: &Dag) -> bool {
+        fn copy_editable_fields(target: &mut Dag, source: &Dag) {
+            // The editor can discover a higher T-n while applying an agent document.
+            if source.serial.unwrap_or_default() >= target.serial.unwrap_or_default() {
+                target.serial = source.serial;
+            }
+            for (node, other) in target.nodes.iter_mut().zip(&source.nodes) {
+                node.status = other.status;
+                if let (Some(child), Some(other_child)) = (&mut node.dag, &other.dag) {
+                    copy_editable_fields(child, other_child);
+                }
+            }
+        }
+        let mut permitted = self.clone();
+        copy_editable_fields(&mut permitted, proposed);
+        &permitted == proposed
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {

@@ -163,11 +163,24 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor .editor-align select { height: 30px; }
 .editor-canvas[data-done-view="dim"] .react-flow__node:has([data-done="true"]),
 .editor-canvas[data-done-view="dim"] .react-flow__edge:has([data-finished="2"]),
-.editor-canvas[data-done-view="dim"] .bend-edge-grip[data-finished="2"] { opacity: .3; }
+.editor-canvas[data-done-view="dim"] :is(.bend-edge-grip, .run-edge-label)[data-finished="2"] { opacity: .3; }
 .editor-canvas[data-done-view="hide"] .react-flow__node:has([data-done="true"]),
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="2"]),
-.editor-canvas[data-done-view="hide"] .bend-edge-grip[data-finished="2"] { visibility: hidden !important; pointer-events: none !important; }
+.editor-canvas[data-done-view="hide"] :is(.bend-edge-grip, .run-edge-label)[data-finished="2"] { visibility: hidden !important; pointer-events: none !important; }
 /* a line from a hidden step to one still to do stays as a faint tail, so that step does not look unconnected */
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) { opacity: .3; }
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) .react-flow__edge-path { stroke-dasharray: 3 5; }
 .editor-menu-states { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid #e6e2d4; }
+.editor .run-toggle[aria-pressed="true"] { color: #fff; background: #34563e; }
+.editor-side p.run-failure-reason {
+  display: grid;
+  gap: 4px;
+  max-height: 12em;
+  padding: 8px;
+  overflow: auto;
+  border-left: 3px solid #9b3328;
+  color: #75251e;
+  background: #fae9e4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

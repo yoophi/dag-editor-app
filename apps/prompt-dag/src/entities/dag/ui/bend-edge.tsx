@@ -1,7 +1,9 @@
 import {
   BaseEdge, EdgeLabelRenderer, Position, getBezierPath, getStraightPath, useInternalNode, useReactFlow, type EdgeProps,
 } from "@xyflow/react";
-import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useContext, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { CanvasRun } from "./run-report";
+import { reportFor } from "../model/run-state";
 import type { DagEdge } from "../model/document";
 import { stepRoute } from "../model/layout";
 import { useTouching } from "./hovered";
@@ -23,6 +25,9 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
   const { id, data, label, markerEnd } = props;
   const { screenToFlowPosition, updateEdgeData } = useReactFlow();
   const [hovered, setHovered] = useState(false);
+  const run = useContext(CanvasRun);
+  const choice = reportFor(run.branches, props.source);
+  const taken = choice !== undefined && choice.branch === props.sourceHandleId;
   const touching = useTouching(props.source, props.target);
   const from = useInternalNode(props.source);
   const to = useInternalNode(props.target);
@@ -102,11 +107,17 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
 
   return (
     <>
-      <g data-finished={finished} data-touching={touching} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <g data-taken={taken} data-finished={finished} data-touching={touching} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
         <BaseEdge id={id} path={path} markerEnd={markerEnd} />
       </g>
       <EdgeLabelRenderer>
-        {grips.map((grip, index) => (
+        {run.active && label && (
+          <span className="run-edge-label" data-taken={taken} data-finished={finished}
+            style={{ transform: `translate(-50%, -50%) translate(${grips[0].x}px, ${grips[0].y}px)` }}>
+            {label}{taken && ` · 선택${!props.animated || choice.iteration == null ? "" : ` · ${choice.iteration}회차`}`}
+          </span>
+        )}
+        {!run.active && grips.map((grip, index) => (
           <div
             key={index}
             className="bend-edge-grip nodrag nopan"

@@ -44,3 +44,19 @@
 .node-doing { background: #2563eb; }
 [data-status="doing"].task-node, [data-status="doing"].subdag-node { border-color: #2563eb; box-shadow: 0 0 0 2px rgb(37 99 235 / .25); }
 [data-status="doing"].condition-node polygon { stroke: #2563eb; stroke-width: 2.5; }
+
+.node-failure {
+  position: absolute;
+  z-index: 1;
+  bottom: -9px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  padding: 1px 5px;
+  overflow: hidden;
+  border-radius: 4px;
+  color: white;
+  background: #9b3328;
+  font: 600 10px/15px sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
