@@ -1,8 +1,10 @@
 """Linux WebDriver round trip through the actual Tauri editor and YAML store."""
+import json
 import os
 import socket
 import subprocess
 import tempfile
+import urllib.request
 from contextlib import closing
 from pathlib import Path
 
@@ -88,6 +90,45 @@ def exercise_window(driver, path):
     print("Window clicks passed: context menu, drag selection, and YAML save/open round trip.")
 
 
+def exercise_run(driver, url):
+    wait = WebDriverWait(driver, 20)
+
+    def call(tool, **arguments):
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": tool, "arguments": arguments}}
+        request = urllib.request.Request(url, json.dumps(message).encode(),
+                                         {"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            result = json.load(response)["result"]
+        assert not result["isError"], result
+
+    call("set_dag", nodes=[
+        {"id": "build", "title": "Build", "x": 0, "y": 28},
+        {"id": "check", "kind": "condition", "title": "Passed?", "x": 240, "y": 0},
+        {"id": "ship", "title": "Ship", "x": 480, "y": 28},
+    ], edges=[
+        {"source": "build", "target": "check"},
+        {"source": "check", "target": "ship", "branch": "then"},
+        {"source": "check", "target": "build", "branch": "else", "back": True, "maxLoops": 3},
+    ])
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '.react-flow__node[data-id="check"]'))
+    toggle = driver.find_element(By.XPATH, '//button[normalize-space(.)="실행 보기"]')
+    toggle.click()
+    wait.until(lambda _: toggle.get_attribute("aria-pressed") == "true")
+    call("report_run", node="build", reason="Compiler failed")
+    call("report_run", node="check", branch="else", iteration=2)
+    failed = '.react-flow__node[data-id="build"] .node-failure'
+    selected = '.run-edge-label[data-taken="true"]'
+    wait.until(lambda d: "Compiler failed" in d.find_element(By.CSS_SELECTOR, failed).text)
+    wait.until(lambda d: "2회차" in d.find_element(By.CSS_SELECTOR, selected).text)
+    assert len(driver.find_elements(By.CSS_SELECTOR, selected)) == 1
+    assert not driver.find_element(By.XPATH, '//button[normalize-space(.)="작업 추가"]').is_enabled()
+    call("set_run_mode", active=False)
+    wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, failed + ", " + selected))
+    wait.until(lambda d: d.find_element(By.XPATH, '//button[normalize-space(.)="작업 추가"]').is_enabled())
+    print("Window displayed the failure reason, selected loop and iteration during the run.")
+
+
 def driver_ready(_):
     try:
         with closing(socket.create_connection(("127.0.0.1", 4444), timeout=1)):
@@ -99,7 +140,7 @@ def driver_ready(_):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "round-trip.dag.yaml"
-        env = dict(os.environ, PROMPT_DAG_E2E_DOCUMENT=str(path), PROMPT_DAG_MCP_ADDR="127.0.0.1:0")
+        env = dict(os.environ, PROMPT_DAG_E2E_DOCUMENT=str(path), PROMPT_DAG_MCP_ADDR="127.0.0.1:17438")
         with subprocess.Popen(["tauri-driver"], env=env) as server:
             try:
                 WebDriverWait(server, 10).until(driver_ready)
@@ -107,5 +148,6 @@ if __name__ == "__main__":
                 options.set_capability("tauri:options", {"application": str(Path("target/debug/prompt-dag").resolve())})
                 with webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options) as driver:
                     exercise_window(driver, path)
+                    exercise_run(driver, "http://127.0.0.1:17438/mcp")
             finally:
                 server.terminate()
