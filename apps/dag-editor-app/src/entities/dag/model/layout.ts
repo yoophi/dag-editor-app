@@ -75,9 +75,15 @@ type Point = { x: number; y: number };
 /**
  * Corners of a right-angle line from `source` to `target`, which is always entered from its left.
  * `down` is a line leaving a condition's 거짓 exit downwards. `via` is the corner the user dragged.
+ * `stacked` is a line running from the bottom of one node to the top of the node below it.
  */
 // shortcut: a line leaving rightwards for a node behind it runs straight back across; give it the detour used for `down` if such lines become common
-export function stepRoute(source: Point, target: Point, down: boolean, via?: Point): Point[] {
+export function stepRoute(source: Point, target: Point, down: boolean, via?: Point, stacked = false): Point[] {
+  if (stacked) {
+    // one node straight above the other: down, across at the dragged height, down again
+    const y = via?.y ?? (source.y + target.y) / 2;
+    return [{ x: source.x, y }, { x: target.x, y }];
+  }
   if (!down) {
     const x = via?.x ?? (source.x + target.x) / 2;
     return [{ x, y: source.y }, { x, y: target.y }];

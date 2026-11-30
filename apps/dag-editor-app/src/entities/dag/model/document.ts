@@ -112,6 +112,53 @@ function topoSort(dag: Dag) {
   }
 }
 
+// drawn widths of the node kinds, so a column can be centred without measuring
+const widths = { task: 150, condition: 190, subdag: 220 };
+
+/**
+ * Lays the DAG out as vertical stacks: steps that follow one another go straight down a column,
+ * and every extra line out of a step starts a new column to its right.
+ */
+export function stackVertically(dag: Dag): Dag {
+  const forward = dag.edges.filter((edge) => !edge.back);
+  const column = new Map<string, number>();
+  // a step that branched off sideways, and the step it branched from
+  const beside = new Map<string, string>();
+  let columns = 0;
+  const place = (id: string) => {
+    const fresh = forward
+      .filter((edge) => edge.source === id && !column.has(edge.target))
+      // a condition's 거짓 leaves from its bottom corner, so that is the line that keeps the column
+      .sort((a, b) => Number(a.branch === "yes") - Number(b.branch === "yes"));
+    // give every line out of this step its column before going deeper, so the nearest branch gets the nearest column
+    fresh.forEach((edge, index) => {
+      column.set(edge.target, index === 0 ? column.get(id)! : columns++);
+      if (index > 0) beside.set(edge.target, id);
+    });
+    fresh.forEach((edge) => place(edge.target));
+  };
+  for (const node of dag.nodes) {
+    if (column.has(node.id) || forward.some((edge) => edge.target === node.id)) continue;
+    column.set(node.id, columns++);
+    place(node.id);
+  }
+  // a step sits one row below whatever it waits for, except a sideways branch, which stays level with its origin
+  const row = new Map<string, number>();
+  for (const node of topoSort(dag)) {
+    row.set(node.id, Math.max(0, ...forward
+      .filter((edge) => edge.target === node.id)
+      .map((edge) => row.get(edge.source)! + (beside.get(node.id) === edge.source ? 0 : 1))));
+  }
+  return {
+    ...dag,
+    nodes: dag.nodes.map((node) => column.has(node.id)
+      ? { ...node, x: column.get(node.id)! * 280 + (widths.subdag - widths[node.kind ?? "task"]) / 2, y: row.get(node.id)! * 130 }
+      : node),
+    // a dragged line position belonged to the old layout
+    edges: dag.edges.map((edge) => ({ ...edge, bend: undefined })),
+  };
+}
+
 type Seen = { parallel: boolean; condition: boolean; back: boolean };
 
 /** The steps of one DAG as prompt sections. `prefix` numbers the steps of a sub DAG under its parent ("3." gives 3.1, 3.2). */

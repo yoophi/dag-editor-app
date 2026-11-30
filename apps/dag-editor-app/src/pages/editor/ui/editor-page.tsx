@@ -4,7 +4,7 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Copy, CornerDownRight, FolderOpen, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Copy, CornerDownRight, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BendEdge, BlockNode, ConditionNode, SubdagNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -14,6 +14,8 @@ const edgeOptions = { markerEnd: { type: MarkerType.ArrowClosed } };
 const deleteKeys = ["Backspace", "Delete"];
 // dragging on empty canvas draws a selection box, so panning moves to the middle button, scrolling, or Space + drag
 const panButtons = [1];
+// leaves room for the toolbar that floats over the top of the canvas
+const fitOptions = { padding: 0.25 };
 const nodeTypes = { condition: ConditionNode, block: BlockNode, subdag: SubdagNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
@@ -106,6 +108,7 @@ export function EditorPage() {
             selectionMode={SelectionMode.Partial}
             panOnDrag={panButtons}
             panOnScroll
+            fitViewOptions={fitOptions}
             onNodeDoubleClick={(_, node) => { if (node.type === "subdag") editor.enter(node.id); }}
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
@@ -134,6 +137,9 @@ export function EditorPage() {
               </button>
               <button type="button" disabled={!editor.canDistribute} aria-label="세로 간격 균등" title="세로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("y")}>
                 <AlignVerticalSpaceAround size={16} />
+              </button>
+              <button type="button" className="editor-align-wide" title="이어지는 작업을 세로로 쌓고, 갈라지는 작업은 오른쪽에 둡니다" onClick={editor.tidy}>
+                <ListTree size={16} /> 세로 정리
               </button>
               <span className="editor-divider" />
               <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>

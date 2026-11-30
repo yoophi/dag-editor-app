@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
 
@@ -240,6 +240,8 @@ export function useEditor() {
       const withSelection = edges.find((edge) => edge.id === id)?.selected;
       void flow.deleteElements({ edges: edges.filter((edge) => edge.id === id || (withSelection && edge.selected)) });
     },
+    /** Rearranges the canvas into vertical stacks. */
+    tidy: () => show(stackVertically(view), stack),
     canDistribute: nodes.filter((node) => node.selected).length > 2,
     distribute: (axis: "x" | "y") => setNodes((current) => distributeNodes(current, axis)),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
