@@ -48,6 +48,7 @@ Lay nodes out left to right: about 240 apart on x, about 120 apart on y for para
                                 "dag": { "type": "object", "description": "subdag only: the nested DAG, an object with its own `nodes` and `edges` in this same shape. Inner positions are relative to this node." },
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
+                                "color": { "type": "string", "description": "The node's own background, #rrggbb. Omit for the default." },
                                 "x": { "type": "number" },
                                 "y": { "type": "number" }
                             }

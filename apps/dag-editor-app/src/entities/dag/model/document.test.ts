@@ -158,6 +158,20 @@ test("context nodes are guidance: out of the order, named on the steps they poin
   expect(toDag(fromDag(dag).nodes, fromDag(dag).edges)).toEqual(dag);
 });
 
+test("a node's colour is saved, and painted on a plain task through its style", () => {
+  const dag: Dag = {
+    version: 1,
+    nodes: [
+      { id: "a", title: "A", prompt: "", x: 0, y: 0, color: "#ffe08a" },
+      { id: "c", kind: "condition", title: "C", prompt: "", x: 0, y: 0, color: "#c4e0ff" },
+    ],
+    edges: [],
+  };
+  const flow = fromDag(dag);
+  expect(flow.nodes.map((node) => node.style)).toEqual([{ background: "#ffe08a" }, undefined]);
+  expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
+});
+
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);
