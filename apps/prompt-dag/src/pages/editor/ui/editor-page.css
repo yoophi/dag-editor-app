@@ -148,3 +148,16 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor-side .editor-check { flex-direction: row; align-items: center; gap: 8px; }
 .editor-notice { bottom: 76px; border-color: #b9c6e3; color: #26324d; background: #eef1f9; }
 .editor .editor-menu .editor-menu-done { color: #2f6b45; }
+
+/* Finished work on the canvas. The setting only changes how things are drawn: the document, the prompt and MCP keep
+   every step. A line counts by how many of its two steps are finished (data-finished: 0, 1 or 2). */
+.editor .editor-align select { height: 30px; }
+.editor-canvas[data-done-view="dim"] .react-flow__node:has([data-done="true"]),
+.editor-canvas[data-done-view="dim"] .react-flow__edge:has([data-finished="2"]),
+.editor-canvas[data-done-view="dim"] .bend-edge-grip[data-finished="2"] { opacity: .3; }
+.editor-canvas[data-done-view="hide"] .react-flow__node:has([data-done="true"]),
+.editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="2"]),
+.editor-canvas[data-done-view="hide"] .bend-edge-grip[data-finished="2"] { visibility: hidden !important; pointer-events: none !important; }
+/* a line from a hidden step to one still to do stays as a faint tail, so that step does not look unconnected */
+.editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) { opacity: .3; }
+.editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) .react-flow__edge-path { stroke-dasharray: 3 5; }

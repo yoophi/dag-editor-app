@@ -46,6 +46,8 @@ export function EditorPage() {
   const selectedId = editor.selected?.id;
   useEffect(() => { if (selectedId) setTab("inspector"); }, [selectedId]);
   const [subdagsExpanded, setSubdagsExpanded] = useState(false);
+  // how finished steps are drawn: a view setting like the one above, never saved
+  const [doneView, setDoneView] = useState<"show" | "dim" | "hide">("show");
   // the right-click menu of a line (its shape, cutting it) or of a node (its type)
   const [menu, setMenu] = useState<{ edge?: string; node?: string; x: number; y: number } | null>(null);
   const menuEdge = editor.edges.find((edge) => edge.id === menu?.edge);
@@ -141,7 +143,7 @@ export function EditorPage() {
         </div>
       )}
       <div className="editor-workspace">
-        <section className="editor-canvas" aria-label="DAG 캔버스">
+        <section className="editor-canvas" aria-label="DAG 캔버스" data-done-view={doneView}>
           <SubdagsExpanded.Provider value={subdagsExpanded}>
           <ReactFlow
             key={editor.documentKey}
@@ -215,6 +217,16 @@ export function EditorPage() {
               >
                 {subdagsExpanded ? <><EyeOff size={16} /> 서브 DAG 간략히</> : <><Eye size={16} /> 서브 DAG 펼쳐 보기</>}
               </button>
+              <select
+                aria-label="완료한 작업 보기"
+                title="완료로 표시한 작업과 거기 연결된 선을 어떻게 보일지 고릅니다. 문서와 프롬프트는 바뀌지 않습니다"
+                value={doneView}
+                onChange={(event) => setDoneView(event.target.value as typeof doneView)}
+              >
+                <option value="show">완료 작업: 보이기</option>
+                <option value="dim">완료 작업: 반투명</option>
+                <option value="hide">완료 작업: 숨기기</option>
+              </select>
             </Panel>
             <ViewportPortal>
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
