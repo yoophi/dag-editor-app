@@ -1,0 +1,210 @@
+//! Inbound adapter: MCP (JSON-RPC over HTTP POST) for coding agents.
+// shortcut: hand-rolled MCP (tools only, no SSE, no sessions); switch to the rmcp crate when resources/prompts/streaming are needed
+
+use std::sync::Arc;
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Json, Router,
+};
+use serde_json::{json, Value};
+
+use crate::{application::LiveDag, domain::Dag, infrastructure::DocumentData};
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "get_dag",
+            "description": "Read the DAG the user currently sees in the DAG Editor desktop app, including their latest edits, \
+together with `prompt`: the execution prompt the app composed from it (steps numbered in dependency order). \
+Call this before changing the DAG and whenever you need the user's current version. \
+`prompt` is empty for a moment right after `set_dag`; read again if you need it.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "set_dag",
+            "description": "Replace the whole DAG shown in the DAG Editor desktop app; the canvas updates immediately and the user can keep editing it. \
+To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
+A node is a task, or a condition (`kind: \"condition\"`, drawn as a diamond). Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
+The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
+Lay nodes out left to right: about 240 apart on x, about 120 apart on y for parallel nodes. Write titles and prompts in the user's language.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["nodes", "edges"],
+                "properties": {
+                    "nodes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["id", "title", "x", "y"],
+                            "properties": {
+                                "id": { "type": "string", "description": "Unique within the DAG." },
+                                "kind": { "enum": ["task", "condition"], "description": "Defaults to task." },
+                                "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
+                                "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
+                                "x": { "type": "number" },
+                                "y": { "type": "number" }
+                            }
+                        }
+                    },
+                    "edges": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["source", "target"],
+                            "properties": {
+                                "source": { "type": "string", "description": "Id of the node that must finish first." },
+                                "target": { "type": "string" },
+                                "branch": { "enum": ["yes", "no"], "description": "Required when source is a condition, forbidden otherwise." },
+                                "back": { "type": "boolean", "description": "True for a condition branch that loops back to an earlier node." },
+                                "bend": {
+                                    "type": "object",
+                                    "description": "Where the user dragged this line, as an offset from the midpoint of its ends. Keep it as read; omit for new edges.",
+                                    "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ])
+}
+
+fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
+    match params["name"].as_str().unwrap_or("") {
+        "get_dag" => Ok(live.read(|document, prompt| {
+            json!({ "dag": DocumentData::from(document), "prompt": prompt }).to_string()
+        })),
+        "set_dag" => {
+            let mut arguments = params["arguments"].clone();
+            // agents need not know the file format version
+            if arguments.get("version").is_none() {
+                arguments["version"] = json!(1);
+            }
+            let document: DocumentData = serde_json::from_value(arguments).map_err(|error| error.to_string())?;
+            let document = Dag::from(document);
+            let summary = format!("ok: the editor now shows {} nodes and {} edges", document.nodes.len(), document.edges.len());
+            live.replace(document)?;
+            Ok(summary)
+        }
+        name => Err(format!("unknown tool: {name}")),
+    }
+}
+
+/// One JSON-RPC message in, one out. `None` for notifications.
+fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
+    let id = req.get("id")?;
+    let result = match req["method"].as_str().unwrap_or("") {
+        "initialize" => json!({
+            "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "dag-editor", "version": env!("CARGO_PKG_VERSION") }
+        }),
+        "ping" => json!({}),
+        "tools/list" => json!({ "tools": tools() }),
+        "tools/call" => {
+            let (text, is_error) = match call(live, &req["params"]) {
+                Ok(text) => (text, false),
+                Err(text) => (text, true),
+            };
+            json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
+        }
+        method => {
+            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("method not found: {method}") } }));
+        }
+    };
+    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+async fn mcp(State(live): State<Arc<LiveDag>>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
+    // browsers always send Origin on cross-site POSTs and agents never do: keeps web pages from writing here
+    if headers.contains_key("origin") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match rpc(&live, &req) {
+        Some(res) => Json(res).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
+pub fn router(live: Arc<LiveDag>) -> Router {
+    Router::new().route("/mcp", post(mcp)).with_state(live)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::application::DagNotifier;
+
+    static NOTIFIED: AtomicUsize = AtomicUsize::new(0);
+    struct Count;
+    impl DagNotifier for Count {
+        fn replaced(&self, _: &Dag) {
+            NOTIFIED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    fn tool(live: &LiveDag, name: &str, arguments: Value) -> Value {
+        let req = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+        rpc(live, &req).unwrap()["result"].clone()
+    }
+
+    fn read(live: &LiveDag) -> Value {
+        let result = tool(live, "get_dag", json!({}));
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn mcp_flow() {
+        let live = LiveDag::new(Box::new(Count));
+        let init = rpc(&live, &json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
+        assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
+        assert!(rpc(&live, &json!({ "method": "notifications/initialized" })).is_none());
+        assert_eq!(rpc(&live, &json!({ "id": 1, "method": "tools/list" })).unwrap()["result"]["tools"].as_array().unwrap().len(), 2);
+        assert_eq!(rpc(&live, &json!({ "id": 2, "method": "nope" })).unwrap()["error"]["code"], -32601);
+        assert_eq!(read(&live), json!({ "dag": { "version": 1, "nodes": [], "edges": [] }, "prompt": "" }));
+
+        let loop_dag = json!({
+            "nodes": [
+                { "id": "do", "title": "구현", "prompt": "구현한다", "x": 0, "y": 0 },
+                { "id": "ok", "kind": "condition", "title": "통과?", "x": 240, "y": 0 }
+            ],
+            "edges": [
+                { "source": "do", "target": "ok" },
+                { "source": "ok", "target": "do", "branch": "no", "back": true }
+            ]
+        });
+        assert_eq!(tool(&live, "set_dag", loop_dag.clone())["isError"], false);
+        assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
+        let shown = read(&live);
+        assert_eq!((shown["dag"]["nodes"][1]["kind"].as_str(), shown["dag"]["edges"][1]["back"].as_bool()), (Some("condition"), Some(true)));
+
+        // the webview syncs the user's edit and the composed prompt back; agents then read both
+        let mut edited: DocumentData = serde_json::from_value(shown["dag"].clone()).unwrap();
+        edited = DocumentData::from(&{
+            let mut dag = Dag::from(edited);
+            dag.nodes[0].title = "사용자가 고친 제목".into();
+            dag
+        });
+        live.sync(Dag::from(edited), "## 1. 사용자가 고친 제목".into()).unwrap();
+        let shown = read(&live);
+        assert_eq!((shown["dag"]["nodes"][0]["title"].as_str(), shown["prompt"].as_str()), (Some("사용자가 고친 제목"), Some("## 1. 사용자가 고친 제목")));
+
+        // rejected input changes nothing and notifies nobody
+        let cyclic = json!({
+            "nodes": [{ "id": "a", "title": "A", "x": 0, "y": 0 }, { "id": "b", "title": "B", "x": 0, "y": 0 }],
+            "edges": [{ "source": "a", "target": "b" }, { "source": "b", "target": "a" }]
+        });
+        assert_eq!(tool(&live, "set_dag", cyclic)["isError"], true);
+        assert_eq!(tool(&live, "set_dag", json!({ "nodes": "nope" }))["isError"], true);
+        assert_eq!(tool(&live, "nope", json!({}))["isError"], true);
+        assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
+        assert_eq!(read(&live)["dag"]["nodes"][0]["title"], "사용자가 고친 제목");
+    }
+}
