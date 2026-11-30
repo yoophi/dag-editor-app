@@ -16,6 +16,18 @@ use crate::{application::LiveDag, domain::Dag, infrastructure::DocumentData};
 
 const FORMATS: [&str; 3] = ["markdown", "xml", "checklist"];
 
+/// The protocol revisions this server speaks, newest first. All of them are the `initialize` handshake over plain
+/// HTTP POST; the stateless 2026-07-28 revision (server/discover, per-request versions) is not implemented.
+const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+
+/// The revision to answer with: the client's when this server speaks it, otherwise the newest one it does.
+fn negotiate(requested: Option<&str>) -> &'static str {
+    VERSIONS
+        .iter()
+        .find(|version| Some(**version) == requested)
+        .unwrap_or(&VERSIONS[0])
+}
+
 /// What every client is told on connecting. Short, because some clients show it with every tool.
 const INSTRUCTIONS: &str = "PromptDAG shows the work plan the user is drawing as a DAG in its desktop app. \
 Call get_instructions before reading or changing the DAG and follow it. \
@@ -346,7 +358,7 @@ fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
     let id = req.get("id")?;
     let result = match req["method"].as_str().unwrap_or("") {
         "initialize" => json!({
-            "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "protocolVersion": negotiate(req["params"]["protocolVersion"].as_str()),
             "capabilities": { "tools": {} },
             "instructions": INSTRUCTIONS,
             "serverInfo": { "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") }
@@ -377,6 +389,15 @@ async fn mcp(
     // browsers always send Origin on cross-site POSTs and agents never do: keeps web pages from writing here
     if headers.contains_key("origin") {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    // after the handshake a client names the revision on every request; one this server does not speak is refused
+    if let Some(version) = headers.get("mcp-protocol-version") {
+        if !version
+            .to_str()
+            .is_ok_and(|version| VERSIONS.contains(&version))
+        {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
     }
     match rpc(&live, &req) {
         Some(res) => Json(res).into_response(),
@@ -418,6 +439,16 @@ mod tests {
         let live = LiveDag::new(Box::new(Count));
         let init = rpc(&live, &json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
+        // a revision this server does not speak is answered with the newest it does, not echoed back
+        for requested in [json!("2026-07-28"), json!("1999-01-01"), Value::Null] {
+            let params = json!({ "protocolVersion": requested });
+            let reply = rpc(
+                &live,
+                &json!({ "id": 0, "method": "initialize", "params": params }),
+            )
+            .unwrap();
+            assert_eq!(reply["result"]["protocolVersion"], "2025-11-25");
+        }
         assert!(rpc(&live, &json!({ "method": "notifications/initialized" })).is_none());
         assert_eq!(
             rpc(&live, &json!({ "id": 1, "method": "tools/list" })).unwrap()["result"]["tools"]
