@@ -119,15 +119,16 @@ test("stackVertically runs a sequence straight down and sends extra lines to the
   const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 7, y: 7 });
   const dag: Dag = {
     version: 1,
-    nodes: [step("a"), step("b"), step("c"), step("side"), step("ok?", "condition"), step("no"), step("yes"), { ...step("out"), x: 900 }],
+    nodes: [step("a"), step("b"), step("c"), step("side"), step("ok?", "condition"), step("no"), step("yes"), step("end"), { ...step("out"), x: 900 }],
     edges: [
       { source: "a", target: "b", bend: { x: 5, y: 5 } }, { source: "b", target: "c" }, { source: "b", target: "side" },
       { source: "c", target: "ok?" }, { source: "ok?", target: "yes", branch: "yes" }, { source: "ok?", target: "no", branch: "no" },
-      { source: "ok?", target: "a", branch: "no", back: true }, { source: "yes", target: "out", bend: { x: 1, y: 1 } },
+      { source: "ok?", target: "a", branch: "no", back: true }, { source: "end", target: "out", bend: { x: 1, y: 1 } },
+      { source: "side", target: "c" }, { source: "no", target: "end" }, { source: "yes", target: "end" },
     ],
   };
   const chosen = new Set(dag.nodes.map((node) => node.id).filter((id) => id !== "out"));
-  const stacked = stackVertically(dag, chosen);
+  const stacked = stackVertically(dag, chosen) as Dag;
   const at = Object.fromEntries(stacked.nodes.map((node) => [node.id, [node.x, node.y]]));
   // the stack starts at the chosen nodes' top-left corner, (7, 7)
   expect([at.a, at.b, at.c]).toEqual([[42, 7], [42, 137], [42, 267]]);
@@ -135,9 +136,14 @@ test("stackVertically runs a sequence straight down and sends extra lines to the
   expect(at.side).toEqual([322, 137]);
   // the condition is centred on the same column; 거짓 keeps going down, 참 goes right, level with the condition
   expect([at["ok?"], at.no, at.yes]).toEqual([[22, 397], [42, 527], [602, 397]]);
+  // the two branches meet again one row below the lower of them
+  expect(at.end).toEqual([42, 657]);
   // what was not chosen stays put, and so does the line that reaches it
   expect(at.out).toEqual([900, 7]);
-  expect(stacked.edges.map((edge) => edge.bend)).toEqual([...Array(7).fill(undefined), { x: 1, y: 1 }]);
+  expect(stacked.edges.map((edge) => edge.bend)).toEqual([...Array(7).fill(undefined), { x: 1, y: 1 }, undefined, undefined, undefined]);
+  // a selection that ends in two places has no single way out to stack towards
+  chosen.delete("end");
+  expect(stackVertically(dag, chosen)).toContain("마지막 작업이 2개");
 });
 
 test("context nodes are guidance: out of the order, named on the steps they point at", () => {
