@@ -3,11 +3,11 @@ pub mod mcp_http;
 use crate::{
     application::{open_document, save_document, LiveDag, Prompts},
     domain::Dag,
-    infrastructure::{DocumentData, FileStore},
+    infrastructure::{templates, DocumentData, FileStore},
 };
 use serde::Serialize;
 use std::{path::Path, sync::Arc};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
@@ -87,4 +87,28 @@ pub fn sync_dag(
     prompts: Prompts,
 ) -> Result<(), String> {
     live.sync(Dag::from(document), prompts)
+}
+
+#[derive(Serialize)]
+pub struct TemplateData {
+    name: String,
+    document: DocumentData,
+}
+
+/// The templates shipped with the app, then the ones in the `templates` folder of the app's config directory.
+#[tauri::command]
+pub fn templates(app: AppHandle) -> Vec<TemplateData> {
+    let own = app
+        .path()
+        .app_config_dir()
+        .map(|folder| templates::from_folder(&folder.join("templates")))
+        .unwrap_or_default();
+    templates::built_in()
+        .into_iter()
+        .chain(own)
+        .map(|template| TemplateData {
+            name: template.name,
+            document: DocumentData::from(&template.document),
+        })
+        .collect()
 }

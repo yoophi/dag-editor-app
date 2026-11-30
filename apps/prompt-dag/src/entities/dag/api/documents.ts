@@ -24,3 +24,8 @@ export function syncDocument(document: Dag, prompts: Record<string, string>) {
 export function onAgentDocument(apply: (document: Dag) => void) {
   return listen<Dag>("dag", (event) => apply(event.payload));
 }
+
+/** The templates a new document can start from: the ones shipped with the app, then the user's own folder. */
+export function listTemplates() {
+  return invoke<{ name: string; document: Dag }[]>("templates");
+}

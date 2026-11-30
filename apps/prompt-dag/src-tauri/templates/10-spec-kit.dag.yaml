@@ -1,0 +1,140 @@
+# Spec Driven Development (Spec Kit)
+version: 2
+nodes:
+- id: constitution
+  kind: context
+  title: 헌법 (/speckit.constitution)
+  prompt: "`.specify/memory/constitution.md`의 원칙을 모든 단계가 따른다. 원칙이 없거나 바꿔야 하면 `/speckit.constitution`으로 먼저 정한다. 원칙과 어긋나는 결정은 그 자체로 치명적 문제다."
+  x: 0
+  "y": -150
+- id: specify
+  title: "/speckit.specify 명세"
+  prompt: 기능 설명으로 기능 브랜치(`NNN-짧은-이름`)와 `specs/NNN-짧은-이름/spec.md`를 만든다. 우선순위가 붙은 사용자 스토리(P1, P2…)와 수용 시나리오, 기능 요구사항(FR-001…), 측정할 수 있는 성공 기준을 적는다. 무엇을 왜 만드는지만 쓰고 기술 선택은 쓰지 않는다. 정할 수 없는 것은 `[NEEDS CLARIFICATION]`으로 표시하되 3개를 넘기지 않는다.
+  x: 0
+  "y": 32
+- id: clarify
+  title: "/speckit.clarify 명확화"
+  prompt: 명세에서 덜 정해진 부분을 찾아 가장 영향이 큰 질문부터 최대 5개를 한 번에 하나씩 묻는다. 답을 받을 때마다 명세의 Clarifications 절과 해당 요구사항에 반영한다.
+  x: 250
+  "y": 32
+- id: spec-gate
+  kind: condition
+  title: 명세 검토 승인?
+  prompt: 사람이 명세를 검토해 승인했는지 판단한다(Spec Kit 워크플로의 review-spec 게이트). 승인 전에는 계획으로 넘어가지 않는다.
+  x: 500
+  "y": 0
+- id: plan
+  title: "/speckit.plan 계획"
+  prompt: "`plan.md`를 만든다: 기술 맥락(언어, 의존성, 저장소, 테스트), 헌법 점검, 프로젝트 구조. 이어서 설계 산출물을 만든다: 미정 사항을 조사한 `research.md`, `data-model.md`, `contracts/`, `quickstart.md`. 헌법 점검에서 위반이 나오면 근거를 적거나 설계를 바꾼다."
+  x: 760
+  "y": 32
+- id: plan-gate
+  kind: condition
+  title: 계획 검토 승인?
+  prompt: 사람이 계획을 검토해 승인했는지 판단한다(review-plan 게이트). 승인 전에는 작업을 만들지 않는다.
+  x: 1010
+  "y": 0
+- id: tasks
+  title: "/speckit.tasks 작업 분해"
+  prompt: 설계 산출물로 `tasks.md`를 만든다. 단계는 Setup → Foundational → 사용자 스토리별(우선순위 순) → Polish 순이다. 작업은 `- [ ] T001 [P] [US1] 설명과 파일 경로` 형식으로 쓰고, 서로 다른 파일이라 병렬로 할 수 있는 작업에만 `[P]`를 붙인다. 스토리 하나만 끝내도 따로 시험할 수 있게 나눈다.
+  x: 1270
+  "y": 32
+- id: analyze
+  title: "/speckit.analyze 일관성 분석"
+  prompt: "`spec.md`, `plan.md`, `tasks.md`를 읽기 전용으로 교차 분석한다: 중복, 모호함, 작업이 없는 요구사항, 요구사항이 없는 작업, 용어 불일치, 헌법 위반. 발견 사항에 심각도(CRITICAL, HIGH, MEDIUM, LOW)를 매겨 보고하고, 이 단계에서는 파일을 고치지 않는다."
+  x: 1520
+  "y": 32
+- id: checklist
+  title: "/speckit.checklist 체크리스트"
+  prompt: "`checklists/`에 요구사항 품질 체크리스트를 만든다. 구현을 시험하는 항목이 아니라 요구사항이 완전하고 명확하고 일관되게 쓰였는지를 묻는 항목이다(예: 실패 시 동작이 모든 요구사항에 정의돼 있는가)."
+  x: 1520
+  "y": 200
+- id: analysis-gate
+  kind: condition
+  title: CRITICAL 문제가 없는가?
+  prompt: 분석 결과에 CRITICAL이 하나도 없는지 판단한다.
+  x: 1780
+  "y": 0
+- id: implement
+  title: "/speckit.implement 구현"
+  prompt: 체크리스트가 모두 통과됐는지 먼저 확인한다. `tasks.md`를 단계 순서대로 수행하고, `[P]` 작업은 병렬로 해도 된다. 테스트 작업이 있으면 구현보다 먼저 한다. 작업을 끝낼 때마다 `tasks.md`에 `[X]`로 표시한다. 되돌아온 경우에는 새로 추가된 작업만 수행한다.
+  x: 2040
+  "y": 32
+- id: converge
+  title: "/speckit.converge 수렴 점검"
+  prompt: 지금 코드를 명세, 계획, 작업 목록과 대조한다. 아직 만들어지지 않았거나 명세와 다르게 만들어진 부분을 찾아 `tasks.md` 끝에 새 작업으로 덧붙인다.
+  x: 2290
+  "y": 32
+- id: done-gate
+  kind: condition
+  title: 남은 작업이 없는가?
+  prompt: 수렴 점검이 새 작업을 하나도 추가하지 않았고 `tasks.md`의 모든 작업이 `[X]`인지 판단한다.
+  x: 2540
+  "y": 0
+- id: report
+  title: 완료 보고
+  prompt: 사용자 스토리별로 구현한 것과 확인한 성공 기준, 확인하지 못한 것, 남은 위험을 보고한다. 필요하면 `/speckit.taskstoissues`로 남은 작업을 GitHub 이슈로 옮긴다.
+  x: 2800
+  "y": 32
+edges:
+- source: constitution
+  target: specify
+- source: constitution
+  target: plan
+- source: constitution
+  target: analyze
+- source: specify
+  target: clarify
+- source: clarify
+  target: spec-gate
+- source: spec-gate
+  target: plan
+  branch: then
+- source: spec-gate
+  target: specify
+  branch: else
+  back: true
+  shape: step
+- source: plan
+  target: plan-gate
+- source: plan-gate
+  target: tasks
+  branch: then
+- source: plan-gate
+  target: plan
+  branch: else
+  back: true
+  shape: step
+- source: tasks
+  target: analyze
+- source: tasks
+  target: checklist
+- source: analyze
+  target: analysis-gate
+- source: analysis-gate
+  target: implement
+  branch: then
+- source: analysis-gate
+  target: plan
+  branch: else
+  back: true
+  maxLoops: 3
+  shape: step
+  bend:
+    x: 0
+    "y": 150
+- source: checklist
+  target: implement
+- source: implement
+  target: converge
+- source: converge
+  target: done-gate
+- source: done-gate
+  target: report
+  branch: then
+- source: done-gate
+  target: implement
+  branch: else
+  back: true
+  maxLoops: 3
+  shape: step

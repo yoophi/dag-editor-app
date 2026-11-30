@@ -1,0 +1,46 @@
+# 기능 구현 (병렬 합류)
+version: 2
+nodes:
+- id: analyze
+  title: 요구사항 분석
+  prompt: 요청과 관련 코드를 읽고 변경이 닿아야 할 곳(호출부, 테스트, 설정)을 목록으로 정리한다.
+  x: 0
+  "y": 80
+- id: design
+  title: 설계
+  prompt: 기존 구조와 컨벤션을 따르는 가장 작은 변경안을 정한다.
+  x: 240
+  "y": 80
+- id: implement
+  title: 구현
+  prompt: 설계대로 구현한다. 요청하지 않은 추상화나 옵션은 넣지 않는다.
+  x: 480
+  "y": 0
+- id: test
+  title: 테스트 작성
+  prompt: 새 로직의 핵심 동작과 경계 조건을 검증하는 테스트를 작성한다.
+  x: 480
+  "y": 160
+- id: verify
+  title: 검증
+  prompt: 타입 검사, 테스트, 빌드를 실행하고 실패하면 원인을 고친다.
+  x: 720
+  "y": 80
+- id: report
+  title: 결과 보고
+  prompt: 바꾼 것, 확인한 것, 확인하지 못한 것과 남은 위험을 짧게 보고한다.
+  x: 960
+  "y": 80
+edges:
+- source: analyze
+  target: design
+- source: design
+  target: implement
+- source: design
+  target: test
+- source: implement
+  target: verify
+- source: test
+  target: verify
+- source: verify
+  target: report

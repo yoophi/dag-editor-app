@@ -1,0 +1,47 @@
+# 버그 수정 (조건 분기)
+version: 2
+nodes:
+- id: reproduce
+  title: 재현
+  prompt: 버그를 재현하는 가장 작은 절차나 실패하는 테스트를 만든다.
+  x: 0
+  "y": 28
+- id: reproduced
+  kind: condition
+  title: 재현되는가?
+  prompt: 보고된 증상이 같은 조건에서 다시 나타나는지 판단한다.
+  x: 240
+  "y": 0
+- id: diagnose
+  title: 원인 분석
+  prompt: 증상이 아닌 근본 원인을 찾는다. 수정할 함수의 호출부를 모두 확인한다.
+  x: 500
+  "y": 28
+- id: fix
+  title: 수정
+  prompt: 공유 코드에서 근본 원인을 한 번만 고친다.
+  x: 740
+  "y": 28
+- id: regress
+  title: 회귀 테스트
+  prompt: 재현 테스트가 통과하는지, 기존 테스트가 깨지지 않았는지 확인한다.
+  x: 980
+  "y": 28
+- id: ask
+  title: 추가 정보 요청
+  prompt: 시도한 재현 절차와 환경을 정리하고, 재현에 필요한 정보를 요청한 뒤 멈춘다.
+  x: 500
+  "y": 180
+edges:
+- source: reproduce
+  target: reproduced
+- source: reproduced
+  target: diagnose
+  branch: then
+- source: reproduced
+  target: ask
+  branch: else
+- source: diagnose
+  target: fix
+- source: fix
+  target: regress

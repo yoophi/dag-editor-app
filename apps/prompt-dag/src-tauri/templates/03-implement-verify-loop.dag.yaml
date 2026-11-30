@@ -1,0 +1,44 @@
+# 구현-검증 반복 (루프)
+version: 2
+nodes:
+- id: plan
+  title: 변경 계획
+  prompt: 요청을 읽고 바꿀 파일과 검증 방법을 정한다.
+  x: 0
+  "y": 28
+- id: implement
+  title: 구현·수정
+  prompt: 계획대로 구현한다. 되돌아온 경우에는 직전 실패의 원인만 고친다.
+  x: 240
+  "y": 28
+- id: run
+  title: 테스트 실행
+  prompt: 타입 검사와 테스트를 실행하고 실패 내용을 기록한다.
+  x: 480
+  "y": 28
+- id: passed
+  kind: condition
+  title: 모두 통과?
+  prompt: 실패가 하나도 없는지 판단한다.
+  x: 720
+  "y": 0
+- id: report
+  title: 결과 보고
+  prompt: 바꾼 것과 검증 결과, 반복 횟수를 보고한다.
+  x: 980
+  "y": 28
+edges:
+- source: plan
+  target: implement
+- source: implement
+  target: run
+- source: run
+  target: passed
+- source: passed
+  target: report
+  branch: then
+- source: passed
+  target: implement
+  branch: else
+  back: true
+  maxLoops: 3

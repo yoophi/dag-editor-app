@@ -1,0 +1,61 @@
+# 코드 리뷰 (중첩 조건)
+version: 2
+nodes:
+- id: read
+  title: 변경 파악
+  prompt: diff와 관련 이슈를 읽고 변경의 의도를 한 문장으로 적는다.
+  x: 0
+  "y": 28
+- id: tested
+  kind: condition
+  title: 테스트가 있는가?
+  prompt: 바뀐 로직을 검증하는 테스트가 함께 들어왔는지 판단한다.
+  x: 240
+  "y": 0
+- id: request
+  title: 테스트 요청
+  prompt: 빠진 테스트 시나리오를 구체적으로 적어 요청한다.
+  x: 500
+  "y": 200
+- id: risky
+  kind: condition
+  title: 위험한 변경인가?
+  prompt: 인증, 결제, 데이터 삭제, 마이그레이션에 닿는지 판단한다.
+  x: 500
+  "y": 0
+- id: deep
+  title: 정밀 리뷰
+  prompt: 경계 조건, 실패 경로, 되돌리기 방법을 줄 단위로 확인한다.
+  x: 760
+  "y": -60
+- id: quick
+  title: 빠른 리뷰
+  prompt: 컨벤션과 가독성 위주로 확인한다.
+  x: 760
+  "y": 120
+- id: summary
+  title: 리뷰 요약
+  prompt: 발견한 문제를 심각도 순으로 정리하고 승인 여부를 밝힌다.
+  x: 1020
+  "y": 28
+edges:
+- source: read
+  target: tested
+- source: tested
+  target: risky
+  branch: then
+- source: tested
+  target: request
+  branch: else
+- source: risky
+  target: deep
+  branch: then
+- source: risky
+  target: quick
+  branch: else
+- source: deep
+  target: summary
+- source: quick
+  target: summary
+- source: request
+  target: summary

@@ -1,7 +1,30 @@
 import { expect, test } from "vitest";
-import { boundary, changedNodes, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
+import { boundary, changedNodes, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, starter, summarize, toDag, type Dag } from "./document";
 
 const edges = [{ source: "a", target: "b" }, { source: "b", target: "c" }];
+
+const node = (id: string, title: string, extra: object = {}) => ({ id, title, prompt: `${title}한다`, x: 0, y: 0, ...extra });
+const loop: Dag = {
+  version: 2,
+  nodes: [
+    node("plan", "변경 계획"), node("implement", "구현·수정"), node("run", "테스트 실행"),
+    node("passed", "모두 통과?", { kind: "condition" }), node("report", "결과 보고"),
+  ],
+  edges: [
+    { source: "plan", target: "implement" }, { source: "implement", target: "run" }, { source: "run", target: "passed" },
+    { source: "passed", target: "report", branch: "then" },
+    { source: "passed", target: "implement", branch: "else", back: true, maxLoops: 3 },
+  ],
+};
+// one of everything: a context note, a sub DAG with steps of its own, and the loop above
+const samples: Dag[] = [starter, loop, {
+  version: 2,
+  nodes: [
+    node("rule", "규칙", { kind: "context" }), node("a", "준비"),
+    node("g", "묶음", { kind: "subdag", dag: loop }), node("z", "마무리"),
+  ],
+  edges: [{ source: "rule", target: "a" }, { source: "a", target: "g" }, { source: "g", target: "z" }],
+}];
 
 test("createsCycle rejects back edges and self loops only", () => {
   expect(createsCycle(edges, "c", "a")).toBe(true);
@@ -35,11 +58,11 @@ test("composePrompt spells out condition branches", () => {
 });
 
 test("a back edge loops without breaking the order", () => {
-  const prompt = composePrompt(templates["구현-검증 반복 (루프)"]);
+  const prompt = composePrompt(loop);
   expect(prompt).toContain("- 참이면 5번 작업으로 진행\n- 거짓이면 2번 작업으로 돌아가 그 뒤 단계를 다시 수행 (최대 3회. 넘으면 반복을 멈추고 남은 문제를 보고)");
   // the cap lives on the line now, not in the condition's wording
   expect(prompt).not.toContain("3회 반복해도");
-  expect(fromDag(templates["구현-검증 반복 (루프)"]).edges.map((edge) => edge.label).filter(Boolean)).toEqual(["참", "거짓 · 반복 최대 3회"]);
+  expect(fromDag(loop).edges.map((edge) => edge.label).filter(Boolean)).toEqual(["참", "거짓 · 반복 최대 3회"]);
   expect(prompt).toContain("## 2. 구현·수정\n\n선행 작업: 1\n\n");
 });
 
@@ -229,7 +252,7 @@ test("the three prompt formats carry the same steps, in the same order, with the
     .replace(/^#+ |^ *- \[ \] |^ *- /, "")
     .replace(/<task id="([^"]*)" title="([^"]*)"/, "$1. $2").replace("<branch>", "")
     .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  for (const dag of Object.values(templates)) {
+  for (const dag of samples) {
     const [markdown, checklist, xml] = (["markdown", "checklist", "xml"] as const).map((format) =>
       (picks[format](composePrompt(dag, format)) ?? []).map(plain));
     expect(checklist).toEqual(markdown);
@@ -248,8 +271,8 @@ test("changedNodes counts what an agent added, removed or altered", () => {
   expect(changedNodes(before, before)).toBe(0);
 });
 
-test("templates are acyclic and survive the React Flow round trip", () => {
-  for (const dag of Object.values(templates)) {
+test("sample DAGs are acyclic and survive the React Flow round trip", () => {
+  for (const dag of samples) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);
     const bent: Dag = { ...dag, edges: dag.edges.map((edge, index) => ({ ...edge, bend: { x: 12, y: -40 }, shape: ([undefined, "straight", "step"] as const)[index % 3] })) };
     const flow = fromDag(bent);
