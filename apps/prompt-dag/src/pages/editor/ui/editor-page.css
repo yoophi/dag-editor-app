@@ -170,3 +170,4 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 /* a line from a hidden step to one still to do stays as a faint tail, so that step does not look unconnected */
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) { opacity: .3; }
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) .react-flow__edge-path { stroke-dasharray: 3 5; }
+.editor-menu-states { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid #e6e2d4; }

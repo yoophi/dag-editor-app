@@ -40,3 +40,7 @@
   background: #3f8f5a;
 }
 [data-done="true"].task-node, [data-done="true"] .condition-node-title, [data-done="true"].subdag-node strong { color: #8a8f86; text-decoration: line-through; }
+/* a step under way: the same corner badge in blue, and a blue edge so it is found at a glance */
+.node-doing { background: #2563eb; }
+[data-status="doing"].task-node, [data-status="doing"].subdag-node { border-color: #2563eb; box-shadow: 0 0 0 2px rgb(37 99 235 / .25); }
+[data-status="doing"].condition-node polygon { stroke: #2563eb; stroke-width: 2.5; }

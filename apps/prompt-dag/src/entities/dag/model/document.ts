@@ -1,7 +1,7 @@
 import { Position, type Edge, type Node } from "@xyflow/react";
 
 /** A step, or a background block (`type: "block"`) that only carries a label and a colour. */
-export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; thenDown?: boolean; done?: boolean }>;
+export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; thenDown?: boolean; status?: Status }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
@@ -13,13 +13,16 @@ export type Branch = "then" | "else";
 export const branchLabels: Record<Branch, string> = { then: "참", else: "거짓" };
 
 export type Kind = "task" | "condition" | "subdag" | "context";
+/** How far a step is. A step with no status is still to do. */
+export type Status = "doing" | "done";
+export const statusLabels: Record<Status, string> = { doing: "진행 중", done: "완료" };
 /**
  * A `subdag` step carries a nested DAG in `dag` and is drawn as one box.
- * `done` marks a step as already finished: the prompt tells the agent to skip it.
+ * `status` says how far a step is: under way (`doing`) or finished (`done`); left out, it is still to do.
  * `thenDown` turns a condition for a vertical stack: 참 leaves at the bottom and 거짓 on the right.
  * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
  */
-type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string; thenDown?: boolean; done?: boolean };
+type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string; thenDown?: boolean; status?: Status };
 /**
  * `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it.
  * `maxLoops` caps how often that loop may be taken before the agent must stop and report.
@@ -50,7 +53,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
       id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" ? node.type : undefined,
-      dag: node.data.dag, color: node.data.color, thenDown: node.data.thenDown || undefined, done: node.data.done || undefined, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+      dag: node.data.dag, color: node.data.color, thenDown: node.data.thenDown || undefined, status: node.data.status, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape, maxLoops: data?.maxLoops,
@@ -97,7 +100,7 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       id: node.id,
       type: node.kind ?? "task",
       position: { x: node.x, y: node.y },
-      data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color, thenDown: node.thenDown, done: node.done },
+      data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color, thenDown: node.thenDown, status: node.status },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
       // held by a locked block: clicks fall through to the block, which carries the node along
@@ -255,7 +258,7 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
     seen.parallel ||= together.length > 0;
     return {
       id: node.id,
-      done: !!node.done,
+      status: node.status,
       number: numbers.get(node.id)!,
       label: node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "",
       title: node.title,
@@ -267,7 +270,9 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
       together: together.length > 8 ? [...together.slice(0, 8), `외 ${together.length - 8}개`] : together,
       guides: whole.edges.filter((edge) => guides.has(edge.source) && edge.target === node.id).map((edge) => guides.get(edge.source)!),
       // what a finished step says is no longer an instruction
-      prompt: node.done ? "이미 끝난 작업이다. 건너뛴다." : node.prompt.trim(),
+      prompt: node.status === "done" ? "이미 끝난 작업이다. 건너뛴다."
+        // a step under way keeps its instruction: the agent picks it up where it was left
+        : [node.status === "doing" ? "진행 중인 작업이다. 한 것을 확인하고 이어서 끝낸다." : "", node.prompt.trim()].filter(Boolean).join("\n\n"),
       branches: dag.edges
         .filter((edge) => edge.source === node.id && edge.branch)
         .sort((a, b) => b.branch!.localeCompare(a.branch!) || position.get(a.target)! - position.get(b.target)!)
@@ -282,7 +287,7 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
 
 /** One step of the prompt, worked out once and then written in whichever format is asked for. */
 type Item = {
-  id: string; done: boolean; number: string; label: string; title: string; requires: string[]; together: string[]; guides: string[];
+  id: string; status?: Status; number: string; label: string; title: string; requires: string[]; together: string[]; guides: string[];
   prompt: string; branches: string[]; inner: Item[];
 };
 
@@ -297,7 +302,7 @@ const writers: Record<PromptFormat, { step: (item: Item, depth: number) => strin
   markdown: {
     step: (item, depth) => [
       // the number is the order, the id in brackets is the step's name: it stays when lines change
-      `${"#".repeat(Math.min(6, depth + 2))} ${item.number}. [${item.id}] ${item.label}${item.title}${item.done ? " (완료)" : ""}`,
+      `${"#".repeat(Math.min(6, depth + 2))} ${item.number}. [${item.id}] ${item.label}${item.title}${item.status ? ` (${statusLabels[item.status]})` : ""}`,
       item.requires.length > 0 ? `선행 작업: ${item.requires.join(", ")}` : "",
       item.together.length > 0 ? `병렬 진행 가능: ${item.together.join(", ").replace(", 외", " 외")}` : "",
       item.guides.length > 0 ? `참고 컨텍스트: ${item.guides.join(", ")}` : "",
@@ -311,7 +316,7 @@ const writers: Record<PromptFormat, { step: (item: Item, depth: number) => strin
   xml: {
     step: (item, depth) => [
       `<task id="${item.number}" ref="${escape(item.id)}" title="${escape(item.label + item.title)}"` +
-        (item.done ? ` done="true"` : "") +
+        (item.status ? ` status="${item.status}"` : "") +
         (item.requires.length > 0 ? ` requires="${escape(item.requires.join(", "))}"` : "") +
         (item.together.length > 0 ? ` parallel="${escape(item.together.join(", ").replace(", 외", " 외"))}"` : "") +
         (item.guides.length > 0 ? ` context="${escape(item.guides.join(", "))}"` : "") + ">",
@@ -329,7 +334,7 @@ const writers: Record<PromptFormat, { step: (item: Item, depth: number) => strin
   },
   checklist: {
     step: (item) => [
-      `- [${item.done ? "x" : " "}] ${item.number}. [${item.id}] ${item.label}${item.title}`,
+      `- [${item.status === "done" ? "x" : " "}] ${item.number}. [${item.id}] ${item.label}${item.title}${item.status === "doing" ? ` (${statusLabels.doing})` : ""}`,
       ...[
         item.requires.length > 0 ? `선행 작업: ${item.requires.join(", ")}` : "",
         item.together.length > 0 ? `병렬 진행 가능: ${item.together.join(", ").replace(", 외", " 외")}` : "",

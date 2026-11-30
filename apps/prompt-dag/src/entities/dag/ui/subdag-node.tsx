@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { Check, Workflow } from "lucide-react";
+import { Check, Play, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
 import { ends, sizes, summarize, type Dag, type DagNode } from "../model/document";
 import { useNear } from "./hovered";
@@ -16,10 +16,11 @@ export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
   const near = useNear(id);
   const expanded = useContext(SubdagsExpanded);
   return (
-    <div className="subdag-node" data-near={near} data-done={!!data.done} data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
+    <div className="subdag-node" data-near={near} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
       <Handle type="target" position={Position.Left} />
       <span className="node-id">{id}</span>
-      {data.done && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
+      {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
+      {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}
       <Workflow size={18} aria-hidden="true" />
       <div>
         <strong>{data.label}</strong>

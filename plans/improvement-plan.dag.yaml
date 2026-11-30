@@ -161,162 +161,165 @@ nodes:
   title: 작업 규칙 · 진행 상황
   x: 0.0
   "y": -210.0
-- done: true
-  id: format-v2
+- id: format-v2
   kind: task
   prompt: |-
     분기 값 `yes`/`no`는 YAML 1.1 도구가 불리언으로 읽는다. 값을 `then`/`else`처럼 안전한 이름으로 바꾸고 `version: 2`로 올린다. v1 파일은 열 때 자동으로 옮긴다.
     닿는 곳: `document.ts`의 `Branch`, Rust `domain`·`document_data.rs`, MCP 스키마, 템플릿, YAML 테스트.
     완료 조건: v1 `.dag.json`·`.dag.yaml`이 그대로 열리고 v2로 저장된다.
+  status: done
   title: 문서 형식 v2와 마이그레이션
   x: 0.0
   "y": 0.0
-- done: true
-  id: loop-limit
+- id: loop-limit
   kind: task
   prompt: |-
     되돌아가는 분기에 `maxLoops`를 둔다. 지금은 조건 노드의 프롬프트 문장으로만 적는다. 실행 프롬프트의 분기 안내에 '최대 N회'를 넣고, 인스펙터나 선 메뉴에서 고칠 수 있게 한다.
     닿는 곳: `Link`, `composeSteps`, Rust `Edge`, 선 컨텍스트 메뉴.
     완료 조건: 템플릿의 '3회 반복해도…' 문장이 필드로 옮겨진다.
+  status: done
   title: 반복 상한을 모델에 넣기
   x: 0.0
   "y": 130.0
-- done: true
-  id: template-files
+- id: template-files
   kind: task
   prompt: |-
     `document.ts`에 박혀 있는 템플릿 10여 개를 `templates/*.dag.yaml`로 옮기고 앱이 읽어 목록을 만든다. 사용자가 자기 템플릿을 폴더에 넣을 수 있게 한다.
     닿는 곳: `templates` 상수, Rust 파일 읽기 커맨드, 템플릿 선택 UI.
     완료 조건: 템플릿 왕복 테스트가 파일 기준으로 통과한다.
+  status: done
   title: 템플릿을 YAML 파일로 분리
   x: 0.0
   "y": 260.0
-- done: true
-  id: parallel-exact
+- id: parallel-exact
   kind: task
   prompt: |-
     지금은 '같은 단계'끼리만 병렬로 적어서, 긴 줄기 옆의 외딴 작업이 줄기 첫 작업과만 병렬로 나온다. 서로 도달할 수 없는 작업 쌍을 기준으로 바꾼다. 드래그 중에도 합성이 도니 노드 1,000개에서 느려지지 않는지 잰다.
     닿는 곳: `composeSteps`의 stage 계산.
     완료 조건: 기존 병렬 테스트 통과 + 외딴 작업 사례 테스트 추가.
+  status: done
   title: 병렬 표시를 도달 가능성으로
   x: 320.0
   "y": 260.0
-- done: true
-  id: prompt-formats
+- id: prompt-formats
   kind: task
   prompt: |-
     같은 DAG를 Markdown(현재), XML 태그, 체크리스트로 내보낼 수 있게 한다. 실행 프롬프트 탭에 형식 선택을 두고, MCP `get_dag`에도 형식 인자를 받는다.
     닿는 곳: `composePrompt`, 실행 프롬프트 탭, `mcp_http.rs`.
     완료 조건: 세 형식 모두 단계 순서와 분기 안내가 같다는 테스트.
+  status: done
   title: 실행 프롬프트 출력 형식 선택
   x: 320.0
   "y": 390.0
-- done: true
-  id: mcp-partial
+- id: mcp-partial
   kind: task
   prompt: |-
     지금은 `set_dag`로 전체를 바꿔야 한다. `add_node`, `update_node`, `connect`, `remove`를 추가해 에이전트가 사용자의 배치와 다른 노드를 건드리지 않고 고칠 수 있게 한다.
     닿는 곳: `mcp_http.rs`의 `tools`·`call`, `LiveDag`.
     완료 조건: 부분 수정 후 `get_dag`에서 나머지 노드의 좌표와 선 모양이 그대로다.
+  status: done
   title: MCP 부분 수정 도구
   x: 640.0
   "y": 260.0
-- done: true
-  id: agent-notice
+- id: agent-notice
   kind: task
   prompt: |-
     에이전트가 캔버스를 바꾸면 사용자는 이유를 모른 채 화면이 달라진다. 변경 시 '에이전트가 N개 노드를 바꿈 · 되돌리기' 토스트를 띄운다. 실행 취소는 이미 에이전트 변경을 되돌린다.
     닿는 곳: `onAgentDocument` 처리, 토스트.
     완료 조건: `set_dag` 뒤 토스트의 되돌리기로 직전 화면이 돌아온다.
+  status: done
   title: 에이전트 변경 알림
   x: 640.0
   "y": 390.0
-- done: true
-  id: readme
+- id: readme
   kind: task
   prompt: |-
     공개 저장소인데 README가 없다. 실행 방법, 조작법(선택·화면 이동·메뉴), MCP 연결 명령, 문서 형식 예시를 적는다. 다이어그램은 Mermaid로 그린다.
     완료 조건: 처음 보는 사람이 README만으로 앱을 띄우고 에이전트를 연결한다.
+  status: done
   title: README 작성
   x: 960.0
   "y": 0.0
-- done: true
-  id: agent-skill
+- id: agent-skill
   kind: task
   prompt: |-
     `skills/dag-editor/SKILL.md`: 언제 `get_dag`를 먼저 읽는지, 노드·분기·반복·컨텍스트를 어떻게 쓰는지, 배치 규칙. `sidecar-review`의 스킬 문서 구성을 따른다.
     완료 조건: 스킬만 읽은 에이전트가 올바른 DAG를 한 번에 올린다.
+  status: done
   title: 에이전트용 스킬 문서
   x: 960.0
   "y": 390.0
-- done: true
-  id: condition-exits
+- id: condition-exits
   kind: task
   prompt: |-
     조건의 `참` 출구가 마름모 오른쪽에 고정이라, 스택으로 정리해도 주된 흐름(`참`)이 옆으로 나간다. 스택 안에서는 `참`을 아래로, `거짓`을 옆으로 그린다.
     닿는 곳: `condition-node.tsx`의 손잡이, `bend-edge.tsx`, `stackVertically`.
     완료 조건: SDD 템플릿을 스택으로 정리하면 `참` 흐름이 한 열로 내려간다.
+  status: done
   title: 세로 배치에서 조건 출구 방향
   x: 1280.0
   "y": 0.0
-- done: true
-  id: back-route
+- id: back-route
   kind: task
   prompt: |-
     오른쪽 출구에서 뒤쪽 노드로 가는 직각 선이 노드를 가로지른다. 아래로 나가는 선에 쓰는 우회 경로를 이 경우에도 적용한다.
     닿는 곳: `stepRoute`와 그 테스트.
     완료 조건: 모든 방향 조합에서 경로가 양끝 노드를 가로지르지 않는다.
+  status: done
   title: 뒤쪽으로 가는 직각 선 우회
   x: 1280.0
   "y": 130.0
-- done: true
-  id: ci-lint
+- id: ci-lint
   kind: task
   prompt: |-
     CI는 타입 검사·테스트·빌드만 돈다. 참고 저장소처럼 `cargo fmt --check`와 `cargo clippy -D warnings`를 넣는다. 지금 코드에서 나오는 경고부터 고친다.
     완료 조건: 경고 0건으로 CI 통과.
+  status: done
   title: CI에 fmt·clippy 추가
   x: 1600.0
   "y": 0.0
-- done: true
-  id: window-e2e
+- id: window-e2e
   kind: task
   prompt: |-
     지금까지 화면 확인은 브라우저에서 이벤트를 흉내 낸 것뿐이다. 실제 창에서 저장·열기(YAML), 우클릭 메뉴, 드래그 선택을 한 번씩 도는 테스트를 만든다.
     완료 조건: 저장한 파일을 다시 열어 같은 DAG가 나오는 것을 창에서 확인한다.
 
     결과: MCP로 창이 살아 있는지 확인하는 스모크 테스트는 만들어 CI에 넣었다. 저장·열기 대화상자, 우클릭 메뉴, 드래그 선택을 창에서 직접 누르는 자동화는 macOS WKWebView가 WebDriver를 지원하지 않아 하지 못했다.
+  status: done
   title: Tauri 창 스모크 테스트
   x: 1600.0
   "y": 130.0
-- done: true
-  id: release
+- id: release
   kind: task
   prompt: |-
     임시로 복사해 둔 mindmap 아이콘을 바꾸고, 참고 저장소의 CALVER 규칙(`YYYY.M.PATCH`)으로 첫 릴리스 빌드를 만든다. 버전은 빌드 때만 덮어쓰고 `package.json`·`tauri.conf.json`은 바꾸지 않는다.
     완료 조건: 위 작업이 모두 머지된 `main`에서 만든 번들이 실행된다.
 
     결과: `PromptDAG.app`과 `PromptDAG_2026.11.1_aarch64.dmg`를 로컬에서 만들고 앱이 실행되는 것을 확인했다. GitHub 릴리스로 공개하지는 않았다.
+  status: done
   title: 아이콘 교체와 첫 릴리스
   x: 1280.0
   "y": 390.0
 - id: run-status
   kind: task
   prompt: |-
-    에이전트가 실행 중인 단계의 상태를 알릴 수 있게 한다. 사용자가 손으로 켜는 완료 표시(`done`)와 겹치지 않게, 완료는 그 값을 쓰고 여기서는 진행 중·실패 같은 실행 중 상태만 더한다. MCP에 `set_status(node, pending | running | done | failed, note?)`를 추가한다.
-    상태는 문서가 아니다: `.dag.yaml`에는 계획만 두고, 상태는 실행(run)마다 메모리에 따로 둔다. `set_dag`로 구조가 바뀌면 사라진 노드의 상태는 버린다.
-    닿는 곳: `LiveDag`, `mcp_http.rs`, 웹뷰 알림 이벤트.
-    완료 조건: 상태를 올린 뒤 저장한 파일에 상태가 들어 있지 않다.
-  title: 진행 상태 모델과 MCP 도구
+    작업 노드의 상태에 진행 중을 더한다: 할 일, 진행 중, 완료. 완료 표시(`done`)를 `status` 값으로 넓히고, 예전 문서의 `done: true`는 그대로 읽는다.
+    - 에이전트는 MCP `update_node`의 `status`로 바꾼다: 시작할 때 `doing`, 끝냈을 때 `done`.
+    - 진행 중인 노드는 파란 테두리와 재생 표시, 완료는 체크로 보인다.
+    - 프롬프트에서 완료는 "건너뛴다", 진행 중은 "이어서 끝낸다"로 적힌다.
+    - 상태는 문서에 저장한다(처음 계획은 실행마다 따로 두는 것이었으나, 계획 파일만으로 진행을 볼 수 있도록 문서에 두기로 했다).
+    닿는 곳: `document.ts`, 노드 컴포넌트, 인스펙터와 노드 메뉴, Rust `Node`·DTO, MCP 스키마, 스킬 문서.
+    완료 조건: 에이전트가 MCP로 상태를 바꾸면 화면과 프롬프트가 따라 바뀌고, 저장 후 다시 열어도 유지된다.
+  status: doing
+  title: '작업 상태: 진행 중 추가와 MCP 갱신'
   x: 1920.0
   "y": 390.0
 - id: run-view
   kind: task
   prompt: |-
-    캔버스에 실행 보기 모드를 둔다. 노드를 상태별 색과 아이콘으로 표시하고(대기, 진행 중, 완료, 실패), 조건은 어느 분기를 탔는지, 반복 분기는 몇 번째인지 보인다. 이 모드에서는 구조 편집을 잠가 상태가 갈 곳을 잃지 않게 한다. 편집 모드로 돌아가면 표시만 꺼지고 상태는 남는다.
-    닿는 곳: 노드 컴포넌트, 도구 모음 토글, `use-editor.ts`.
-    완료 조건: 에이전트가 단계를 진행하는 동안 화면의 색이 따라 바뀌고, 실패한 단계에서 사유를 볼 수 있다.
-  title: 실행 보기 모드
+    진행 중과 완료는 노드 상태로 들어갔다. 남은 것은 실행 중에만 의미가 있는 정보다: 실패 상태와 그 사유, 조건이 어느 분기를 탔는지, 반복 분기가 몇 번째인지. 이 정보를 노드와 선에 표시하고, 실행 중에는 구조 편집을 잠그는 보기 모드를 둔다.
+    완료 조건: 실패한 단계에서 사유를 볼 수 있고, 조건이 탄 분기가 선에 표시된다.
+  title: '실행 보기: 실패 상태와 사유'
   x: 1920.0
   "y": 520.0
 - id: mcp-modern
@@ -335,8 +338,7 @@ nodes:
   title: Codex 플러그인과 연결 확인
   x: 960.0
   "y": 650.0
-- done: true
-  id: yaml-keys
+- id: yaml-keys
   kind: task
   prompt: |-
     분기 값 `yes`/`no`는 고쳤지만 좌표 키 `y`가 같은 문제를 갖고 있다. PyYAML 같은 YAML 1.1 도구는 `y: 28`의 키를 불리언 `true`로 읽는다. 저장할 때 `"y"`로 따옴표를 치거나, 버전 3에서 키 이름을 바꾼다(예: `left`/`top`). 어느 쪽이든 기존 파일은 그대로 열려야 한다.
@@ -344,6 +346,7 @@ nodes:
     완료 조건: 앱이 저장한 파일을 PyYAML로 읽어 좌표가 숫자 키-값으로 나온다.
 
     결과: 저장할 때 `"y"`로 따옴표를 치게 했다. 다만 전제가 틀렸다. PyYAML은 따옴표 없는 `y`도 문자열 키로 읽는다(YAML 1.1 명세만 불리언으로 정의). 그래서 완료 조건은 고치기 전에도 충족돼 있었고, 이 변경은 명세를 그대로 따르는 도구에 대한 방어다.
+  status: done
   title: 좌표 키 `y`의 YAML 1.1 문제
   x: 0.0
   "y": 390.0
@@ -371,8 +374,7 @@ nodes:
   title: 릴리스 공개
   x: 1280.0
   "y": 650.0
-- done: true
-  id: done-flag
+- id: done-flag
   kind: task
   prompt: |-
     작업 노드를 완료로 표시할 수 있게 한다. 지금은 제목에 '(완료)'를 붙이고 색을 칠해 흉내 내고 있다.
@@ -383,11 +385,11 @@ nodes:
     - 실행 프롬프트에서는 완료 단계에 '(완료)'를 붙이고 '이미 끝났으니 건너뛴다'고 적는다.
     닿는 곳: `document.ts`의 `Step`과 합성, 노드 컴포넌트, 인스펙터, Rust `Node`·DTO, MCP 스키마, 스킬 문서.
     완료 조건: 완료로 표시한 노드가 저장 후 다시 열어도 완료이고, 프롬프트에 건너뛸 단계로 나온다.
+  status: done
   title: 작업 노드에 완료 표시
   x: 2240.0
   "y": 260.0
-- done: true
-  id: done-visibility
+- id: done-visibility
   kind: task
   prompt: |-
     완료로 설정된 작업 노드와 거기 연결된 선을 어떻게 보일지 고르는 옵션을 도구 모음에 둔다: 보이기(기본), 반투명하게 보기, 숨기기.
@@ -397,11 +399,11 @@ nodes:
     - 숨긴 상태에서 남은 노드의 선이 끊겨 보이지 않도록, 숨겨진 노드로 가던 선은 흐린 꼬리로 남길지 정한다.
     닿는 곳: 도구 모음, `use-editor.ts`(캔버스에 넘기는 노드·선 거르기), 노드와 선의 스타일.
     완료 조건: 세 옵션을 오가도 저장한 파일과 프롬프트가 같다.
+  status: done
   title: 완료 작업 보기 옵션
   x: 2240.0
   "y": 390.0
-- done: true
-  id: node-ids
+- id: node-ids
   kind: task
   prompt: |-
     작업 노드마다 사람이 읽고 부를 수 있는 고유 ID를 준다. 지금도 내부 `id`는 있지만 화면에서 만든 노드는 UUID라 읽을 수 없고, 프롬프트의 단계 번호는 선을 바꾸면 달라진다.
@@ -412,13 +414,14 @@ nodes:
     - 기존 문서의 UUID나 템플릿의 `analyze` 같은 ID는 그대로 유효하다.
     닿는 곳: `use-editor.ts`의 노드 추가, 노드 컴포넌트, 인스펙터, `composeSteps`, 스킬 문서.
     완료 조건: 노드를 옮기거나 선을 바꿔도 ID가 그대로이고, 프롬프트의 ID로 `update_node`를 부를 수 있다.
+  status: done
   title: 작업 노드에 고유 ID 제공
   x: 2240.0
   "y": 130.0
-- done: true
-  id: hover
+- id: hover
   kind: task
   prompt: 선에 마우스를 올리면 그 선을, 노드에 올리면 그 노드와 연결된 선, 한 칸 떨어진 노드를 굵게 그린다. 겹쳐 있는 선과 노드의 연결 관계를 식별하기 쉽게 한다.
+  status: done
   title: hover 강조
   x: 1280.0
   "y": 260.0

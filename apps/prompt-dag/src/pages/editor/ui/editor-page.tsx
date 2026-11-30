@@ -4,9 +4,9 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, CircleCheck, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -30,6 +30,11 @@ const nodeKinds = [
   ["task", "작업", Square],
   ["condition", "조건", GitFork],
   ["context", "컨텍스트 (가이드 텍스트)", StickyNote],
+] as const;
+const nodeStates = [
+  [undefined, "할 일", Circle],
+  ["doing", "진행 중", CirclePlay],
+  ["done", "완료", CircleCheck],
 ] as const;
 const edgeShapes = [
   [undefined, "곡선", Spline],
@@ -275,9 +280,19 @@ export function EditorPage() {
                 </button>
               ))}
               {menuNode && menuNode.type !== "context" && (
-                <button type="button" role="menuitemcheckbox" aria-checked={!!menuNode.data.done} className="editor-menu-cut editor-menu-done" onClick={() => editor.setDone(menuNode.id, !menuNode.data.done)}>
-                  <CircleCheck size={15} /> {menuNode.data.done ? "완료 해제" : "완료로 표시"}
-                </button>
+<div className="editor-menu-states" role="group" aria-label="상태">
+                  {nodeStates.map(([status, label, Icon]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={menuNode.data.status === status}
+                      onClick={() => editor.setStatus(menuNode.id, status)}
+                    >
+                      <Icon size={15} /> {label}
+                    </button>
+                  ))}
+                </div>
               )}
               {menu.edge && edgeShapes.map(([shape, label, Icon]) => (
                 <button
@@ -370,13 +385,15 @@ export function EditorPage() {
                   </label>
                 )}
                 {editor.selected.type !== "context" && (
-                  <label className="editor-check">
-                    <input
-                      type="checkbox"
-                      checked={!!editor.selected.data.done}
-                      onChange={(event) => editor.setDone(editor.selected!.id, event.target.checked)}
-                    />
-                    완료 (프롬프트에서 건너뛸 작업으로 적힌다)
+                  <label>
+                    상태
+                    <select
+                      value={editor.selected.data.status ?? ""}
+                      title="진행 중은 파란 테두리, 완료는 체크로 보인다. 완료한 작업은 프롬프트에서 건너뛸 작업으로 적힌다"
+                      onChange={(event) => editor.setStatus(editor.selected!.id, (event.target.value || undefined) as Status | undefined)}
+                    >
+                      {nodeStates.map(([status, label]) => <option key={label} value={status ?? ""}>{label}</option>)}
+                    </select>
                   </label>
                 )}
                 {editor.selected.type === "condition" && (
