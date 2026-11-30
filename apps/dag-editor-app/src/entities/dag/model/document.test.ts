@@ -114,22 +114,27 @@ test("a sub DAG folds, numbers its own steps, and unfolds onto its first and las
 
 test("stackVertically runs a sequence straight down and sends extra lines to the right", () => {
   const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 7, y: 7 });
-  const stacked = stackVertically({
+  const dag: Dag = {
     version: 1,
-    nodes: [step("a"), step("b"), step("c"), step("side"), step("ok?", "condition"), step("no"), step("yes")],
+    nodes: [step("a"), step("b"), step("c"), step("side"), step("ok?", "condition"), step("no"), step("yes"), { ...step("out"), x: 900 }],
     edges: [
       { source: "a", target: "b", bend: { x: 5, y: 5 } }, { source: "b", target: "c" }, { source: "b", target: "side" },
       { source: "c", target: "ok?" }, { source: "ok?", target: "yes", branch: "yes" }, { source: "ok?", target: "no", branch: "no" },
-      { source: "ok?", target: "a", branch: "no", back: true },
+      { source: "ok?", target: "a", branch: "no", back: true }, { source: "yes", target: "out", bend: { x: 1, y: 1 } },
     ],
-  });
+  };
+  const chosen = new Set(dag.nodes.map((node) => node.id).filter((id) => id !== "out"));
+  const stacked = stackVertically(dag, chosen);
   const at = Object.fromEntries(stacked.nodes.map((node) => [node.id, [node.x, node.y]]));
-  expect([at.a, at.b, at.c]).toEqual([[35, 0], [35, 130], [35, 260]]);
+  // the stack starts at the chosen nodes' top-left corner, (7, 7)
+  expect([at.a, at.b, at.c]).toEqual([[42, 7], [42, 137], [42, 267]]);
   // the second line out of b starts a column to the right, level with b
-  expect(at.side).toEqual([315, 130]);
+  expect(at.side).toEqual([322, 137]);
   // the condition is centred on the same column; 거짓 keeps going down, 참 goes right, level with the condition
-  expect([at["ok?"], at.no, at.yes]).toEqual([[15, 390], [35, 520], [595, 390]]);
-  expect(stacked.edges.every((edge) => edge.bend === undefined)).toBe(true);
+  expect([at["ok?"], at.no, at.yes]).toEqual([[22, 397], [42, 527], [602, 397]]);
+  // what was not chosen stays put, and so does the line that reaches it
+  expect(at.out).toEqual([900, 7]);
+  expect(stacked.edges.map((edge) => edge.bend)).toEqual([...Array(7).fill(undefined), { x: 1, y: 1 }]);
 });
 
 test("templates are acyclic and survive the React Flow round trip", () => {

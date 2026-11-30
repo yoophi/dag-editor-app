@@ -140,8 +140,8 @@ export function EditorPage() {
               <button type="button" disabled={!editor.canDistribute} aria-label="세로 간격 균등" title="세로 간격 균등 (3개 이상 선택)" onClick={() => editor.distribute("y")}>
                 <AlignVerticalSpaceAround size={16} />
               </button>
-              <button type="button" className="editor-align-wide" title="이어지는 작업을 세로로 쌓고, 갈라지는 작업은 오른쪽에 둡니다" onClick={editor.tidy}>
-                <ListTree size={16} /> 세로 정리
+              <button type="button" className="editor-align-wide" disabled={!editor.canStack} title="선택한 노드를 세로 스택으로 정리합니다. 이어지는 작업은 아래로 쌓고, 갈라지는 작업은 오른쪽에 둡니다 (2개 이상 선택)" onClick={editor.stackSelected}>
+                <ListTree size={16} /> 스택으로 정리
               </button>
               <span className="editor-divider" />
               <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>
