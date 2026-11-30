@@ -22,7 +22,7 @@ pub fn save_document(store: &impl DocumentStore, document: &Dag) -> Result<(), S
 
 // outbound port: tells the webview that an agent replaced the DAG
 pub trait DagNotifier: Send + Sync {
-    fn replaced(&self, document: &Dag);
+    fn replaced(&self, document: &Dag, revision: u64);
 }
 
 /// The execution prompt in each format the webview composes, keyed by the format's name.
@@ -30,47 +30,72 @@ pub type Prompts = std::collections::HashMap<String, String>;
 
 /// The DAG on screen and the prompts composed from it, shared by the webview and coding agents.
 pub struct LiveDag {
-    state: Mutex<(Dag, Prompts)>,
+    state: Mutex<WindowDocument>,
     notifier: Box<dyn DagNotifier>,
+}
+
+pub struct WindowDocument {
+    pub dag: Dag,
+    pub prompts: Prompts,
+    pub path: Option<String>,
+    /// Advances on agent edits, so delayed webview syncs cannot undo an edit made during startup.
+    pub revision: u64,
+    pub initialized: bool,
 }
 
 impl LiveDag {
     pub fn new(notifier: Box<dyn DagNotifier>) -> Self {
         Self {
-            state: Mutex::new((Dag::empty(), Prompts::new())),
+            state: Mutex::new(WindowDocument {
+                dag: Dag::empty(),
+                prompts: Prompts::new(),
+                revision: 0,
+                initialized: false,
+                path: None,
+            }),
             notifier,
         }
     }
 
     /// An agent replaces the DAG. The prompts stay empty until the webview recomposes them and syncs back.
     pub fn replace(&self, document: Dag) -> Result<(), String> {
-        document.validate()?;
-        let mut state = self.state.lock().unwrap();
-        *state = (document, Prompts::new());
-        self.notifier.replaced(&state.0);
-        Ok(())
+        self.edit(|_| Ok(document))
     }
 
     /// An agent changes part of the DAG: `change` gets the current one and returns the next, all under one lock.
     pub fn edit(&self, change: impl FnOnce(&Dag) -> Result<Dag, String>) -> Result<(), String> {
         let mut state = self.state.lock().unwrap();
-        let next = change(&state.0)?;
+        let next = change(&state.dag)?;
         next.validate()?;
-        *state = (next, Prompts::new());
-        self.notifier.replaced(&state.0);
+        state.dag = next;
+        state.prompts.clear();
+        state.initialized = true;
+        state.revision += 1;
+        self.notifier.replaced(&state.dag, state.revision);
         Ok(())
     }
 
     /// The webview reports what the user sees now.
-    pub fn sync(&self, document: Dag, prompts: Prompts) -> Result<(), String> {
+    pub fn sync(
+        &self,
+        document: Dag,
+        prompts: Prompts,
+        path: Option<String>,
+        revision: u64,
+    ) -> Result<(), String> {
         document.validate()?;
-        *self.state.lock().unwrap() = (document, prompts);
+        let mut state = self.state.lock().unwrap();
+        if revision == state.revision {
+            state.dag = document;
+            state.prompts = prompts;
+            state.path = path;
+            state.initialized = true;
+        }
         Ok(())
     }
 
-    pub fn read<T>(&self, view: impl FnOnce(&Dag, &Prompts) -> T) -> T {
-        let state = self.state.lock().unwrap();
-        view(&state.0, &state.1)
+    pub fn read<T>(&self, view: impl FnOnce(&WindowDocument) -> T) -> T {
+        view(&self.state.lock().unwrap())
     }
 }
 
@@ -96,14 +121,42 @@ impl DocumentWindows {
         id
     }
 
-    pub fn get(&self, id: &str) -> Result<Arc<LiveDag>, String> {
+    pub fn list(&self) -> Vec<(String, Arc<LiveDag>)> {
         self.entries
             .lock()
             .unwrap()
             .documents
-            .get(id)
-            .cloned()
-            .ok_or_else(|| format!("Unknown window: {id}"))
+            .iter()
+            .map(|(id, document)| (id.clone(), document.clone()))
+            .collect()
+    }
+
+    pub fn resolve(&self, requested: Option<&str>) -> Result<Arc<LiveDag>, String> {
+        let entries = self.entries.lock().unwrap();
+        let docs = &entries.documents;
+        if let Some(id) = requested {
+            if let Some(document) = docs.get(id) {
+                return Ok(document.clone());
+            }
+        } else if docs.len() == 1 {
+            return Ok(docs.values().next().unwrap().clone());
+        }
+        let ids = docs
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let reason = requested.map_or_else(
+            || "Specify a window".to_owned(),
+            |id| format!("Unknown window {id}"),
+        );
+        Err(format!(
+            "{reason}. Open windows: [{ids}]. Use list_windows or open_window."
+        ))
+    }
+
+    pub fn get(&self, id: &str) -> Result<Arc<LiveDag>, String> {
+        self.resolve(Some(id))
     }
 
     pub fn remove(&self, id: &str) {
@@ -117,7 +170,21 @@ mod window_tests {
 
     struct Silent;
     impl DagNotifier for Silent {
-        fn replaced(&self, _: &Dag) {}
+        fn replaced(&self, _: &Dag, _: u64) {}
+    }
+
+    #[test]
+    fn an_early_agent_write_survives_a_delayed_initial_sync() {
+        let live = LiveDag::new(Box::new(Silent));
+        live.replace(Dag::empty()).unwrap(); // explicitly empty, distinct from no document on startup
+        let mut stale = Dag::empty();
+        stale.serial = Some(42);
+        live.sync(stale, Prompts::new(), None, 0).unwrap();
+        live.read(|state| {
+            assert!(state.initialized);
+            assert_eq!(state.revision, 1);
+            assert_eq!(state.dag.serial, None);
+        });
     }
 
     #[test]
@@ -130,11 +197,14 @@ mod window_tests {
         windows
             .get(&second)
             .unwrap()
-            .sync(doc, Prompts::new())
+            .sync(doc, Prompts::new(), None, 0)
             .unwrap();
-        assert_eq!(windows.get(&first).unwrap().read(|dag, _| dag.serial), None);
         assert_eq!(
-            windows.get(&second).unwrap().read(|dag, _| dag.serial),
+            windows.get(&first).unwrap().read(|state| state.dag.serial),
+            None
+        );
+        assert_eq!(
+            windows.get(&second).unwrap().read(|state| state.dag.serial),
             Some(5)
         );
         windows.remove(&first);

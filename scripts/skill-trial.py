@@ -25,7 +25,7 @@ CASES = [
 
 def call(url, tool):
     payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-               "params": {"name": tool, "arguments": {}}}
+               "params": {"name": tool, "arguments": {"window": "w-1"}}}
     req = urllib.request.Request(url, json.dumps(payload).encode(),
                                  {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=3) as response:
@@ -78,7 +78,7 @@ def trial(index, prompt, binary):
                        "-c", 'mcp_servers.prompt-dag.default_tools_approval_mode="approve"',
                        "-c", 'model_reasoning_effort="low"',
                        "PromptDAG의 get_instructions 지침과 MCP 도구만 사용하세요. "
-                       "이 시험용 창의 초기 내용은 새 계획으로 교체하세요. " + prompt]
+                       "이 시험의 창 ID는 w-1입니다. 이 창의 초기 내용은 새 계획으로 교체하세요. " + prompt]
             run = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=240)
             if run.returncode:
                 raise RuntimeError(run.stderr[-2000:] + run.stdout[-1500:])

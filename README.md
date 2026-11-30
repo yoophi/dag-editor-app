@@ -74,6 +74,8 @@ pnpm dev
 
 앱이 켜져 있는 동안 `127.0.0.1:7438`에서 MCP 서버가 돈다. 도구와 그 사용 지침을 함께 제공한다.
 
+기존 문서를 편집할 때는 `list_windows`에서 창을 찾고, 독립된 계획을 만들 때는 `open_window`로 새 창을 연다. 이후 모든 문서 도구와 `get_instructions`에 같은 `window` ID를 보낸다. 창이 하나일 때만 ID를 생략할 수 있다.
+
 ### Claude Code
 
 플러그인 하나로 MCP 서버와 스킬이 같이 설치된다.
@@ -115,13 +117,15 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 
 지침의 원문은 `plugins/claude/skills/prompt-dag/SKILL.md` 하나다. 두 길로 에이전트에 닿는다.
 
-- **서버**: 연결할 때 MCP `instructions`로 "먼저 `get_instructions`를 부르라"고 알리고, `get_instructions` 도구가 전문을 돌려준다. 스킬 형식을 모르는 에이전트도 받는다. 앱에 들어 있어서 도구와 지침의 버전이 어긋나지 않는다.
+- **서버**: 연결할 때 MCP `instructions`로 창을 정하고 `get_instructions`를 부르도록 안내하고, `get_instructions` 도구가 전문을 돌려준다. 스킬 형식을 모르는 에이전트도 받는다. 앱에 들어 있어서 도구와 지침의 버전이 어긋나지 않는다.
 - **Claude Code 스킬**: 플러그인에 같은 파일이 스킬로 들어 있어, 사용자가 "dag에 표시"처럼 말하면 자동으로 켜진다.
 
 ### 도구
 
 | 도구 | 하는 일 |
 |---|---|
+| `list_windows` | 열린 창의 ID·제목·파일 경로·노드 수를 확인한다 |
+| `open_window` | 새 문서 창을 열고 ID를 받는다 |
 | `get_instructions` | 이 도구들을 쓰는 지침 전문 |
 | `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다. `format`으로 `markdown`(기본), `xml`, `checklist`를 고른다 |
 | `set_dag` | DAG 전체를 바꾼다. 캔버스에 바로 반영되고 사용자는 Cmd+Z로 되돌릴 수 있다 |

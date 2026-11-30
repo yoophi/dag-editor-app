@@ -55,4 +55,6 @@ text add_node '{"id":"notes","title":"smoke notes","after":"ship"}'
 expect_prompt "## 4. [notes] smoke notes"
 text remove '{"node":"notes"}'
 
+python3 scripts/window-routing-smoke.py "$URL"
+
 echo "smoke test passed: the window loaded, took changes over MCP and composed the prompt"

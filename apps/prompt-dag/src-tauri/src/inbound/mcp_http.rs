@@ -12,7 +12,11 @@ use axum::{
 };
 use serde_json::{json, Value};
 
-use crate::{application::LiveDag, domain::Dag, infrastructure::DocumentData};
+use crate::{
+    application::{DocumentWindows, LiveDag},
+    domain::Dag,
+    infrastructure::DocumentData,
+};
 
 const FORMATS: [&str; 3] = ["markdown", "xml", "checklist"];
 
@@ -20,7 +24,8 @@ mod protocol;
 
 /// What every client is told on connecting. Short, because some clients show it with every tool.
 const INSTRUCTIONS: &str = "PromptDAG shows the work plan the user is drawing as a DAG in its desktop app. \
-Call get_instructions before reading or changing the DAG and follow it. \
+Choose your window first: list_windows to identify the user's document, or open_window for your own new plan. \
+Use its ID as window on every subsequent call. Call get_instructions before reading or changing that DAG. \
 Use these tools when the user asks to show, plan or update work as a DAG, or to carry out the plan on the canvas.";
 
 /// The full guide, the same text Claude Code gets as the plugin's skill, served here so any MCP client can have it.
@@ -35,7 +40,7 @@ fn guide() -> &'static str {
 }
 
 fn tools() -> Value {
-    json!([
+    let mut tools = json!([
         {
             "name": "get_dag",
             "description": "Read the DAG the user currently sees in the PromptDAG desktop app, including their latest edits, \
@@ -185,28 +190,79 @@ fn tools() -> Value {
         }
         ,{
             "name": "get_instructions",
-            "description": "How to use these tools well: when to read first, how to write tasks, conditions, loops and context notes, and how to lay nodes out. Call it once before the other tools.",
+            "description": "How to use these tools well: when to read first, how to write tasks, conditions, loops and context notes, and how to lay nodes out. Call it for your chosen window before reading or editing the document.",
             "inputSchema": { "type": "object", "properties": {} }
         }
-    ])
+    ]);
+    let list = tools.as_array_mut().unwrap();
+    for tool in list.iter_mut() {
+        tool["inputSchema"]["properties"]["window"] = json!({
+            "type": "string", "description": "Window ID from list_windows or open_window. Required when multiple windows are open."
+        });
+    }
+    for (name, description) in [
+        ("list_windows", "List open document windows with their id, title, path (null if unsaved), and top-level nodeCount."),
+        ("open_window", "Open a new document window for your own plan. Returns an object with its id. Use that id as window in every subsequent call."),
+    ] {
+        list.push(json!({"name":name, "description":description, "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}));
+    }
+    tools
 }
 
-fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
-    let arguments = &params["arguments"];
-    match params["name"].as_str().unwrap_or("") {
+struct WindowTools {
+    windows: Arc<DocumentWindows>,
+    open: Box<dyn Fn() -> Result<String, String> + Send + Sync>,
+}
+
+fn call(server: &WindowTools, params: &Value) -> Result<String, String> {
+    let name = params["name"].as_str().unwrap_or("");
+    match name {
+        "list_windows" => {
+            let windows: Vec<_> = server
+                .windows
+                .list()
+                .into_iter()
+                .map(|(id, live)| {
+                    live.read(|state| {
+                        json!({
+                            "title": crate::document_window_title(&id), "id": id,
+                            "path": state.path, "nodeCount": state.dag.nodes.len()
+                        })
+                    })
+                })
+                .collect();
+            return Ok(json!(windows).to_string());
+        }
+        "open_window" => return Ok(json!({"id":(server.open)()?}).to_string()),
+        _ => {}
+    }
+    let mut arguments = params["arguments"].clone();
+    let requested = arguments
+        .as_object_mut()
+        .and_then(|obj| obj.remove("window"));
+    let id = requested
+        .as_ref()
+        .map(|value| value.as_str().ok_or("window must be a string"))
+        .transpose()?;
+    let live = server.windows.resolve(id)?;
+    document_call(&live, name, &arguments)
+}
+
+fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String, String> {
+    match name {
         "get_dag" => {
-            let format = params["arguments"]["format"].as_str().unwrap_or("markdown");
+            let format = arguments["format"].as_str().unwrap_or("markdown");
             if !FORMATS.contains(&format) {
                 return Err(format!("unknown format: {format} (use one of {FORMATS:?})"));
             }
-            Ok(live.read(|document, prompts| {
-                let prompt = prompts.get(format).map_or("", String::as_str);
-                json!({ "dag": DocumentData::from(document), "prompt": prompt }).to_string()
+            Ok(live.read(|state| {
+                let prompt = state.prompts.get(format).map_or("", String::as_str);
+                json!({ "dag": DocumentData::from(&state.dag), "prompt": prompt }).to_string()
             }))
         }
         "set_dag" => {
-            let document: DocumentData = serde_json::from_value(params["arguments"].clone())
-                .map_err(|error| error.to_string())?;
+            let document: DocumentData =
+                serde_json::from_value(arguments.clone()).map_err(|error| error.to_string())?;
             let document = Dag::from(document);
             let summary = format!(
                 "ok: the editor now shows {} nodes and {} edges",
@@ -356,7 +412,7 @@ fn count(document: &Value, list: &str) -> usize {
 }
 
 /// One JSON-RPC message in, one out. `None` for notifications.
-fn rpc(live: &LiveDag, req: &Value, modern: bool) -> Option<Value> {
+fn rpc(live: &WindowTools, req: &Value, modern: bool) -> Option<Value> {
     let id = req.get("id")?;
     let method = req["method"].as_str().unwrap_or("");
     let server_info = json!({ "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") });
@@ -399,7 +455,7 @@ fn rpc(live: &LiveDag, req: &Value, modern: bool) -> Option<Value> {
 }
 
 async fn mcp(
-    State(live): State<Arc<LiveDag>>,
+    State(live): State<Arc<WindowTools>>,
     headers: HeaderMap,
     Json(req): Json<Value>,
 ) -> Response {
@@ -428,8 +484,16 @@ async fn mcp(
     }
 }
 
-pub fn router(live: Arc<LiveDag>) -> Router {
-    Router::new().route("/mcp", post(mcp)).with_state(live)
+pub fn router(
+    windows: Arc<DocumentWindows>,
+    open: impl Fn() -> Result<String, String> + Send + Sync + 'static,
+) -> Router {
+    Router::new()
+        .route("/mcp", post(mcp))
+        .with_state(Arc::new(WindowTools {
+            windows,
+            open: Box::new(open),
+        }))
 }
 
 #[cfg(test)]
@@ -442,21 +506,31 @@ mod tests {
     static NOTIFIED: AtomicUsize = AtomicUsize::new(0);
     struct Count;
     impl DagNotifier for Count {
-        fn replaced(&self, _: &Dag) {
+        fn replaced(&self, _: &Dag, _: u64) {
             NOTIFIED.fetch_add(1, Ordering::SeqCst);
         }
     }
 
-    fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
+    fn server() -> WindowTools {
+        let windows = Arc::new(DocumentWindows::default());
+        windows.register(|_| Box::new(Count));
+        let more = windows.clone();
+        WindowTools {
+            windows,
+            open: Box::new(move || Ok(more.register(|_| Box::new(Count)))),
+        }
+    }
+
+    fn rpc(live: &WindowTools, req: &Value) -> Option<Value> {
         super::rpc(live, req, false)
     }
 
-    fn tool(live: &LiveDag, name: &str, arguments: Value) -> Value {
+    fn tool(live: &WindowTools, name: &str, arguments: Value) -> Value {
         let req = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
         rpc(live, &req).unwrap()["result"].clone()
     }
 
-    fn read(live: &LiveDag) -> Value {
+    fn read(live: &WindowTools) -> Value {
         let result = tool(live, "get_dag", json!({}));
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
     }
@@ -464,7 +538,7 @@ mod tests {
     #[test]
     fn modern_http_requests_share_an_endpoint_with_legacy_clients() {
         tauri::async_runtime::block_on(async {
-            let live = Arc::new(LiveDag::new(Box::new(Count)));
+            let live = Arc::new(server());
             let send = |headers, req| {
                 let state = State(live.clone());
                 async move {
@@ -565,8 +639,48 @@ mod tests {
     }
 
     #[test]
+    fn closed_window_ids_never_fall_back_to_another_document() {
+        let server = server();
+        let second = (server.open)().unwrap();
+        let first = server.windows.get("w-1").unwrap();
+        first
+            .sync(
+                Dag::empty(),
+                Default::default(),
+                Some("/plans/alpha.dag.yaml".into()),
+                0,
+            )
+            .unwrap();
+        let list: Value =
+            serde_json::from_str(&call(&server, &json!({"name":"list_windows"})).unwrap()).unwrap();
+        assert_eq!(list[0]["path"], "/plans/alpha.dag.yaml");
+        for name in [
+            "get_dag",
+            "set_dag",
+            "add_node",
+            "connect",
+            "update_node",
+            "remove",
+            "get_instructions",
+        ] {
+            let ambiguous = tool(&server, name, json!({}));
+            assert_eq!(ambiguous["isError"], true);
+            let message = ambiguous["content"][0]["text"].as_str().unwrap();
+            assert!(message.contains("w-1") && message.contains(&second));
+        }
+        server.windows.remove("w-1");
+        for id in [json!("w-1"), json!(4), Value::Null] {
+            assert_eq!(
+                tool(&server, "get_dag", json!({"window": id}))["isError"],
+                true
+            );
+        }
+        assert_eq!(tool(&server, "get_dag", json!({}))["isError"], false);
+    }
+
+    #[test]
     fn mcp_flow() {
-        let live = LiveDag::new(Box::new(Count));
+        let live = server();
         let init = rpc(&live, &json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
         // a revision this server does not speak is answered with the newest it does, not echoed back
@@ -585,7 +699,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            7
+            9
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]
@@ -649,7 +763,11 @@ mod tests {
             ("xml", "<task id=1/>"),
         ]
         .map(|(format, text)| (format.to_owned(), text.to_owned()));
-        live.sync(Dag::from(edited), prompts.into()).unwrap();
+        live.windows
+            .get("w-1")
+            .unwrap()
+            .sync(Dag::from(edited), prompts.into(), None, 1)
+            .unwrap();
         // the prompt comes back in the notation asked for; one the webview did not send is empty, an unknown one an error
         let asked = |format: &str| tool(&live, "get_dag", json!({ "format": format }));
         let text = |result: Value| result["content"][0]["text"].as_str().unwrap().to_owned();
