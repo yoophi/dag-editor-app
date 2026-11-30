@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { boundary, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
+import { boundary, changedNodes, collapse, composePrompt, stackVertically, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
 
 const edges = [{ source: "a", target: "b" }, { source: "b", target: "c" }];
 
@@ -237,6 +237,15 @@ test("the three prompt formats carry the same steps, in the same order, with the
   }
   const xml = composePrompt({ version: 2, nodes: [{ id: "a", title: 'a < "b"', prompt: "x & y", x: 0, y: 0 }], edges: [] }, "xml");
   expect(xml).toContain('<task id="1" title="a &lt; &quot;b&quot;">\n    x &amp; y\n  </task>');
+});
+
+test("changedNodes counts what an agent added, removed or altered", () => {
+  const step = (id: string, title = id) => ({ id, title, prompt: "", x: 0, y: 0 });
+  const before: Dag = { version: 2, nodes: [step("a"), step("b"), step("c")], edges: [] };
+  const after: Dag = { version: 2, nodes: [step("a"), step("b", "새 제목"), step("d")], edges: [] };
+  // b altered, d added, c removed
+  expect(changedNodes(before, after)).toBe(3);
+  expect(changedNodes(before, before)).toBe(0);
 });
 
 test("templates are acyclic and survive the React Flow round trip", () => {

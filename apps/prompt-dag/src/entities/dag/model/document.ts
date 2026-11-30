@@ -346,6 +346,13 @@ export function composePrompt(dag: Dag, format: PromptFormat = "markdown") {
   );
 }
 
+/** How many nodes differ between two DAGs: added, removed, or changed in any way. For telling the user what an agent did. */
+export function changedNodes(before: Dag, after: Dag) {
+  const was = new Map(before.nodes.map((node) => [node.id, JSON.stringify(node)]));
+  const now = new Map(after.nodes.map((node) => [node.id, JSON.stringify(node)]));
+  return [...now].filter(([id, text]) => was.get(id) !== text).length + [...was.keys()].filter((id) => !now.has(id)).length;
+}
+
 /** Every context node of a DAG and of the sub DAGs inside it. */
 function contexts(dag: Dag): Step[] {
   return dag.nodes.flatMap((node) => node.kind === "context" ? [node] : node.dag ? contexts(node.dag) : []);
