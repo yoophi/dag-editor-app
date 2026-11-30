@@ -6,6 +6,6 @@ export { ConditionNode } from "./ui/condition-node";
 export { ContextNode } from "./ui/context-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
-  boundary, branchLabels, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
-  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
+  boundary, branchLabels, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, paint, promptFormats, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat,
 } from "./model/document";

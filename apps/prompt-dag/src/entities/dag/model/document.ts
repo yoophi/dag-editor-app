@@ -202,7 +202,7 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
 type Seen = { parallel: boolean; condition: boolean; back: boolean };
 
 /** The steps of one DAG as prompt sections. `prefix` numbers the steps of a sub DAG under its parent ("3." gives 3.1, 3.2). */
-function composeSteps(whole: Dag, prefix: string, depth: number, seen: Seen): string[] {
+function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
   // context nodes are guidance, not steps: they are left out of the order and named on the steps they point at
   const guides = new Map(whole.nodes.filter((node) => node.kind === "context").map((node) => [node.id, node.title]));
   const dag = {
@@ -240,50 +240,110 @@ function composeSteps(whole: Dag, prefix: string, depth: number, seen: Seen): st
       .filter((other) => other !== node && !reach.get(node.id)!.has(other.id) && !reach.get(other.id)!.has(node.id) && !alternatives(node.id, other.id))
       .map((other) => numbers.get(other.id)!);
     seen.parallel ||= together.length > 0;
-    const requires = dag.edges
-      .filter((edge) => edge.target === node.id && !edge.back)
-      .sort((a, b) => position.get(a.source)! - position.get(b.source)!)
-      .map(({ source, branch }) => branch ? `${numbers.get(source)}(${branchLabels[branch]}일 때)` : numbers.get(source)!);
-    const branches = dag.edges
-      .filter((edge) => edge.source === node.id && edge.branch)
-      .sort((a, b) => b.branch!.localeCompare(a.branch!) || position.get(a.target)! - position.get(b.target)!)
-      .map(({ target, branch, back, maxLoops }) =>
-        `- ${branchLabels[branch!]}이면 ${numbers.get(target)}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}` +
-        (back && maxLoops ? ` (최대 ${maxLoops}회. 넘으면 반복을 멈추고 남은 문제를 보고)` : ""));
-    const label = node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "";
-    return [
-      `${"#".repeat(Math.min(6, depth + 2))} ${numbers.get(node.id)}. ${label}${node.title}`,
-      requires.length > 0 ? `선행 작업: ${requires.join(", ")}` : "",
+    return {
+      number: numbers.get(node.id)!,
+      label: node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "",
+      title: node.title,
+      requires: dag.edges
+        .filter((edge) => edge.target === node.id && !edge.back)
+        .sort((a, b) => position.get(a.source)! - position.get(b.source)!)
+        .map(({ source, branch }) => branch ? `${numbers.get(source)}(${branchLabels[branch]}일 때)` : numbers.get(source)!),
       // a step next to a big graph could name hundreds of others; past a handful the list stops helping
-      together.length > 0
-        ? `병렬 진행 가능: ${together.slice(0, 8).join(", ")}${together.length > 8 ? ` 외 ${together.length - 8}개` : ""}`
-        : "",
-      whole.edges.some((edge) => guides.has(edge.source) && edge.target === node.id)
-        ? `참고 컨텍스트: ${whole.edges.filter((edge) => guides.has(edge.source) && edge.target === node.id).map((edge) => guides.get(edge.source)).join(", ")}`
-        : "",
-      node.prompt.trim(),
-      branches.join("\n"),
+      together: together.length > 8 ? [...together.slice(0, 8), `외 ${together.length - 8}개`] : together,
+      guides: whole.edges.filter((edge) => guides.has(edge.source) && edge.target === node.id).map((edge) => guides.get(edge.source)!),
+      prompt: node.prompt.trim(),
+      branches: dag.edges
+        .filter((edge) => edge.source === node.id && edge.branch)
+        .sort((a, b) => b.branch!.localeCompare(a.branch!) || position.get(a.target)! - position.get(b.target)!)
+        .map(({ target, branch, back, maxLoops }) =>
+          `${branchLabels[branch!]}이면 ${numbers.get(target)}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}` +
+          (back && maxLoops ? ` (최대 ${maxLoops}회. 넘으면 반복을 멈추고 남은 문제를 보고)` : "")),
       // a sub DAG is one step outside and its own numbered steps inside
-      ...(node.dag ? composeSteps(node.dag, `${numbers.get(node.id)}.`, depth + 1, seen) : []),
-    ].filter(Boolean).join("\n\n");
+      inner: node.dag ? composeSteps(node.dag, `${numbers.get(node.id)}.`, seen) : [],
+    };
   });
 }
 
-export function composePrompt(dag: Dag) {
+/** One step of the prompt, worked out once and then written in whichever format is asked for. */
+type Item = {
+  number: string; label: string; title: string; requires: string[]; together: string[]; guides: string[];
+  prompt: string; branches: string[]; inner: Item[];
+};
+
+export const promptFormats = { markdown: "Markdown", xml: "XML 태그", checklist: "체크리스트" } as const;
+export type PromptFormat = keyof typeof promptFormats;
+
+const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const indent = (text: string, by: string) => text.split("\n").map((line) => line ? by + line : line).join("\n");
+
+// The three formats say the same things in the same order; only the notation differs.
+const writers: Record<PromptFormat, { step: (item: Item, depth: number) => string; guide: (title: string, text: string) => string; wrap: (intro: string[], guides: string[], steps: string[]) => string }> = {
+  markdown: {
+    step: (item, depth) => [
+      `${"#".repeat(Math.min(6, depth + 2))} ${item.number}. ${item.label}${item.title}`,
+      item.requires.length > 0 ? `선행 작업: ${item.requires.join(", ")}` : "",
+      item.together.length > 0 ? `병렬 진행 가능: ${item.together.join(", ").replace(", 외", " 외")}` : "",
+      item.guides.length > 0 ? `참고 컨텍스트: ${item.guides.join(", ")}` : "",
+      item.prompt,
+      item.branches.map((branch) => `- ${branch}`).join("\n"),
+      ...item.inner.map((inner) => writers.markdown.step(inner, depth + 1)),
+    ].filter(Boolean).join("\n\n"),
+    guide: (title, text) => [`## 컨텍스트: ${title}`, text].filter(Boolean).join("\n\n"),
+    wrap: (intro, guides, steps) => [...intro, ...guides, ...steps].join("\n\n"),
+  },
+  xml: {
+    step: (item, depth) => [
+      `<task id="${item.number}" title="${escape(item.label + item.title)}"` +
+        (item.requires.length > 0 ? ` requires="${escape(item.requires.join(", "))}"` : "") +
+        (item.together.length > 0 ? ` parallel="${escape(item.together.join(", ").replace(", 외", " 외"))}"` : "") +
+        (item.guides.length > 0 ? ` context="${escape(item.guides.join(", "))}"` : "") + ">",
+      ...[
+        escape(item.prompt),
+        ...item.branches.map((branch) => `<branch>${escape(branch)}</branch>`),
+        ...item.inner.map((inner) => writers.xml.step(inner, depth + 1)),
+      ].filter(Boolean).map((line) => indent(line, "  ")),
+      "</task>",
+    ].join("\n"),
+    guide: (title, text) => `<context title="${escape(title)}">\n${indent(escape(text), "  ")}\n</context>`,
+    wrap: (intro, guides, steps) => [
+      `<instructions>\n${indent(intro.map(escape).join("\n"), "  ")}\n</instructions>`, ...guides, `<tasks>\n${indent(steps.join("\n"), "  ")}\n</tasks>`,
+    ].join("\n\n"),
+  },
+  checklist: {
+    step: (item) => [
+      `- [ ] ${item.number}. ${item.label}${item.title}`,
+      ...[
+        item.requires.length > 0 ? `선행 작업: ${item.requires.join(", ")}` : "",
+        item.together.length > 0 ? `병렬 진행 가능: ${item.together.join(", ").replace(", 외", " 외")}` : "",
+        item.guides.length > 0 ? `참고 컨텍스트: ${item.guides.join(", ")}` : "",
+        item.prompt,
+        ...item.branches.map((branch) => `- ${branch}`),
+        ...item.inner.map((inner) => writers.checklist.step(inner, 0)),
+      ].filter(Boolean).map((line) => indent(line, "  ")),
+    ].join("\n"),
+    guide: (title, text) => `> **컨텍스트: ${title}**\n${indent(text, "> ").replace(/^$/gm, ">")}`,
+    wrap: (intro, guides, steps) => [...intro, ...guides, steps.join("\n")].join("\n\n"),
+  },
+};
+
+export function composePrompt(dag: Dag, format: PromptFormat = "markdown") {
   const seen: Seen = { parallel: false, condition: false, back: false };
-  const steps = composeSteps(dag, "", 0, seen);
-  return [
-    seen.parallel
-      ? "아래 작업을 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작하고, 서로 이어지지 않은 작업은 병렬로 진행합니다. 번호는 작업을 가리키는 이름일 뿐 순서가 아닙니다."
-      : "아래 작업을 번호 순서대로 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작합니다.",
-    ...(seen.condition
-      ? ["조건 단계에서는 판단 결과에 해당하는 분기만 수행합니다. 선택되지 않은 분기에만 딸린 작업은 건너뛰고, 건너뛴 작업은 끝난 것으로 봅니다."]
-      : []),
-    ...(seen.back ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."] : []),
-    ...(dag.nodes.some((node) => node.dag) ? ["묶음은 그 안의 작업(1.1, 1.2처럼 번호가 붙은 것)이 모두 끝나야 끝난 것입니다."] : []),
-    ...contexts(dag).map((node) => [`## 컨텍스트: ${node.title}`, node.prompt.trim()].filter(Boolean).join("\n\n")),
-    ...steps,
-  ].join("\n\n");
+  const steps = composeSteps(dag, "", seen);
+  const writer = writers[format];
+  return writer.wrap(
+    [
+      seen.parallel
+        ? "아래 작업을 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작하고, 서로 이어지지 않은 작업은 병렬로 진행합니다. 번호는 작업을 가리키는 이름일 뿐 순서가 아닙니다."
+        : "아래 작업을 번호 순서대로 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작합니다.",
+      ...(seen.condition
+        ? ["조건 단계에서는 판단 결과에 해당하는 분기만 수행합니다. 선택되지 않은 분기에만 딸린 작업은 건너뛰고, 건너뛴 작업은 끝난 것으로 봅니다."]
+        : []),
+      ...(seen.back ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."] : []),
+      ...(dag.nodes.some((node) => node.dag) ? ["묶음은 그 안의 작업(1.1, 1.2처럼 번호가 붙은 것)이 모두 끝나야 끝난 것입니다."] : []),
+    ],
+    contexts(dag).map((node) => writer.guide(node.title, node.prompt.trim())),
+    steps.map((item) => writer.step(item, 0)),
+  );
 }
 
 /** Every context node of a DAG and of the sub DAGs inside it. */

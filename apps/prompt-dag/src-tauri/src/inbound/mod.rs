@@ -1,7 +1,7 @@
 pub mod mcp_http;
 
 use crate::{
-    application::{open_document, save_document, LiveDag},
+    application::{open_document, save_document, LiveDag, Prompts},
     domain::Dag,
     infrastructure::{DocumentData, FileStore},
 };
@@ -84,7 +84,7 @@ pub fn live_dag(live: tauri::State<Arc<LiveDag>>) -> DocumentData {
 pub fn sync_dag(
     live: tauri::State<Arc<LiveDag>>,
     document: DocumentData,
-    prompt: String,
+    prompts: Prompts,
 ) -> Result<(), String> {
-    live.sync(Dag::from(document), prompt)
+    live.sync(Dag::from(document), prompts)
 }

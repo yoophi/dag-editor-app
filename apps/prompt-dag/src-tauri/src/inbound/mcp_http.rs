@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 
 use crate::{application::LiveDag, domain::Dag, infrastructure::DocumentData};
 
+const FORMATS: [&str; 3] = ["markdown", "xml", "checklist"];
+
 fn tools() -> Value {
     json!([
         {
@@ -22,7 +24,12 @@ fn tools() -> Value {
     together with `prompt`: the execution prompt the app composed from it (steps numbered in dependency order). \
     Call this before changing the DAG and whenever you need the user's current version. \
     `prompt` is empty for a moment right after `set_dag`; read again if you need it.",
-            "inputSchema": { "type": "object", "properties": {} }
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "format": { "enum": FORMATS, "description": "Notation of `prompt`: markdown headings (default), xml tags, or a checklist. The steps and their order are the same in all three." }
+                }
+            }
         },
         {
             "name": "set_dag",
@@ -101,9 +108,16 @@ fn tools() -> Value {
 
 fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
     match params["name"].as_str().unwrap_or("") {
-        "get_dag" => Ok(live.read(|document, prompt| {
-            json!({ "dag": DocumentData::from(document), "prompt": prompt }).to_string()
-        })),
+        "get_dag" => {
+            let format = params["arguments"]["format"].as_str().unwrap_or("markdown");
+            if !FORMATS.contains(&format) {
+                return Err(format!("unknown format: {format} (use one of {FORMATS:?})"));
+            }
+            Ok(live.read(|document, prompts| {
+                let prompt = prompts.get(format).map_or("", String::as_str);
+                json!({ "dag": DocumentData::from(document), "prompt": prompt }).to_string()
+            }))
+        }
         "set_dag" => {
             let document: DocumentData = serde_json::from_value(params["arguments"].clone())
                 .map_err(|error| error.to_string())?;
@@ -249,8 +263,18 @@ mod tests {
             dag.nodes[0].title = "사용자가 고친 제목".into();
             dag
         });
-        live.sync(Dag::from(edited), "## 1. 사용자가 고친 제목".into())
-            .unwrap();
+        let prompts = [
+            ("markdown", "## 1. 사용자가 고친 제목"),
+            ("xml", "<task id=1/>"),
+        ]
+        .map(|(format, text)| (format.to_owned(), text.to_owned()));
+        live.sync(Dag::from(edited), prompts.into()).unwrap();
+        // the prompt comes back in the notation asked for; one the webview did not send is empty, an unknown one an error
+        let asked = |format: &str| tool(&live, "get_dag", json!({ "format": format }));
+        let text = |result: Value| result["content"][0]["text"].as_str().unwrap().to_owned();
+        assert!(text(asked("xml")).contains("<task id=1/>"));
+        assert!(text(asked("checklist")).ends_with("\"prompt\":\"\"}"));
+        assert_eq!(asked("yaml")["isError"], true);
         let shown = read(&live);
         assert_eq!(
             (

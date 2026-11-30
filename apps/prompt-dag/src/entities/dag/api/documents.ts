@@ -16,8 +16,8 @@ export function liveDocument() {
 }
 
 /** Reports what the user sees now, so coding agents reading over MCP get the same DAG and prompt. */
-export function syncDocument(document: Dag, prompt: string) {
-  return invoke<void>("sync_dag", { document, prompt });
+export function syncDocument(document: Dag, prompts: Record<string, string>) {
+  return invoke<void>("sync_dag", { document, prompts });
 }
 
 /** Calls back whenever a coding agent replaces the DAG over MCP. Resolves to the function that stops listening. */
