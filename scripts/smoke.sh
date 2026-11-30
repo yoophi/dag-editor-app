@@ -2,9 +2,7 @@
 # Smoke test of the real app: build it, start it, and check through MCP that its window loaded and answers.
 # A canvas change sent over MCP only comes back with a prompt if the window received it, composed the prompt and
 # reported back, so a prompt in the reply means the whole path works: MCP server, Rust state, webview, React app.
-#
-# shortcut: nothing here clicks in the window (save and open dialogs, the context menu, drag selection). macOS has no
-# WebDriver for WKWebView, so those stay manual; move to tauri-driver on Linux if they must be automated.
+# The separate Linux window-clicks job exercises pointer gestures and YAML save/open.
 set -eu
 cd "$(dirname "$0")/.."
 

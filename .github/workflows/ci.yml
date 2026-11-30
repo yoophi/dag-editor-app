@@ -57,3 +57,27 @@ jobs:
 
       - name: Smoke test the app window
         run: scripts/smoke.sh
+
+  window-clicks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+      - run: corepack enable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install WebKitGTK, WebDriver and virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver python3-selenium xvfb
+      - run: pnpm install --frozen-lockfile
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Build the window with test file selection
+        run: pnpm --filter @yoophi/prompt-dag tauri build --debug --no-bundle --features window-e2e
+      - name: Exercise the editor window
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- /usr/bin/python3 scripts/window-clicks.py

@@ -1,0 +1,94 @@
+"""Linux WebDriver round trip through the actual Tauri editor and YAML store."""
+import os
+import socket
+import subprocess
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+from selenium import webdriver
+from selenium.webdriver import ActionChains
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.options import ArgOptions
+from selenium.webdriver.support.ui import Select, WebDriverWait
+
+
+def exercise_window(driver, path):
+    wait = WebDriverWait(driver, 20)
+    nodes = ".react-flow__node"
+    analyze = nodes + '[data-id="analyze"]'
+    design = nodes + '[data-id="design"]'
+
+    def by_text(tag, text):
+        return driver.find_element(By.XPATH, f"//{tag}[normalize-space(.)='{text}']")
+
+    def canvas():
+        return driver.execute_script("""
+            return {
+                nodes: [...document.querySelectorAll('.react-flow__node')].map(n =>
+                    [n.dataset.id, n.innerText, n.style.transform,
+                     n.querySelector('[data-status]')?.dataset.status]),
+                edges: [...document.querySelectorAll('.react-flow__edge')].map(e => e.dataset.id),
+            };
+        """)
+
+    first = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, analyze))
+    wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".react-flow__edge")) == 6)
+    ActionChains(driver).context_click(first).perform()
+    wait.until(lambda d: by_text("button[@role='menuitemradio']", "완료")).click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, analyze + ' [data-status="done"]'))
+
+    # Start on empty canvas and drag over just the first two adjacent steps.
+    left, top, right, bottom = driver.execute_script("""
+        const a = arguments[0].getBoundingClientRect(), b = arguments[1].getBoundingClientRect();
+        return [a.left - 7, a.top - 7, b.right + 7, b.bottom + 7].map(Math.round);
+    """, first, driver.find_element(By.CSS_SELECTOR, design))
+    pointer = ActionChains(driver)
+    pointer.w3c_actions.pointer_action.move_to_location(left, top)
+    pointer.w3c_actions.pointer_action.pointer_down()
+    pointer.w3c_actions.pointer_action.move_to_location(right, bottom)
+    pointer.w3c_actions.pointer_action.pointer_up()
+    pointer.perform()
+    wait.until(lambda d: {n.get_attribute("data-id") for n in
+                          d.find_elements(By.CSS_SELECTOR, nodes + ".selected")} == {"analyze", "design"})
+    before = canvas()
+    assert len(before["nodes"]) == 6 and len(set(before["edges"])) == 6
+
+    by_text("button", "저장").click()
+    status = ".editor-identity [role=status]"
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, status).text == path.name)
+    saved = path.read_bytes()
+    assert b"version: 2" in saved and b"status: done" in saved
+
+    Select(driver.find_element(By.CSS_SELECTOR, 'select[aria-label="템플릿에서 새로 만들기"]')).select_by_visible_text("빈 문서")
+    wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, nodes))
+    by_text("button", "열기").click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, status).text == path.name and canvas() == before)
+    # Re-serialize the reloaded document to check fields that aren't painted on the canvas.
+    path.unlink()
+    by_text("button", "저장").click()
+    wait.until(lambda _: path.is_file() and path.read_bytes() == saved)
+    print("Window clicks passed: context menu, drag selection, and YAML save/open round trip.")
+
+
+def driver_ready(_):
+    try:
+        with closing(socket.create_connection(("127.0.0.1", 4444), timeout=1)):
+            return True
+    except OSError:
+        return False
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "round-trip.dag.yaml"
+        env = dict(os.environ, PROMPT_DAG_E2E_DOCUMENT=str(path), PROMPT_DAG_MCP_ADDR="127.0.0.1:0")
+        with subprocess.Popen(["tauri-driver"], env=env) as server:
+            try:
+                WebDriverWait(server, 10).until(driver_ready)
+                options = ArgOptions()
+                options.set_capability("tauri:options", {"application": str(Path("target/debug/prompt-dag").resolve())})
+                with webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options) as driver:
+                    exercise_window(driver, path)
+            finally:
+                server.terminate()

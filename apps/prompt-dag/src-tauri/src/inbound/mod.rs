@@ -6,9 +6,12 @@ use crate::{
     infrastructure::{templates, DocumentData, FileStore},
 };
 use serde::Serialize;
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 
 #[derive(Serialize)]
 pub struct OpenedDocument {
@@ -16,19 +19,30 @@ pub struct OpenedDocument {
     path: String,
 }
 
+/// Window tests supply a temporary YAML path while exercising the normal open/save commands.
+fn document_path(pick: impl FnOnce() -> Option<FilePath>) -> Result<Option<PathBuf>, String> {
+    #[cfg(feature = "window-e2e")]
+    if let Some(path) = std::env::var_os("PROMPT_DAG_E2E_DOCUMENT") {
+        return Ok(Some(path.into()));
+    }
+    pick()
+        .map(|file| file.into_path().map_err(|error| error.to_string()))
+        .transpose()
+}
+
 #[tauri::command]
 pub async fn open_dag(app: AppHandle) -> Result<Option<OpenedDocument>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(selected) = app
-            .dialog()
-            .file()
-            .set_title("Open DAG")
-            .add_filter("DAG document", &["yaml", "yml", "json"])
-            .blocking_pick_file()
+        let Some(path) = document_path(|| {
+            app.dialog()
+                .file()
+                .set_title("Open DAG")
+                .add_filter("DAG document", &["yaml", "yml", "json"])
+                .blocking_pick_file()
+        })?
         else {
             return Ok(None);
         };
-        let path = selected.into_path().map_err(|error| error.to_string())?;
         let document = open_document(&FileStore::new(path.clone()))?;
         Ok(Some(OpenedDocument {
             document: DocumentData::from(&document),
@@ -62,10 +76,9 @@ pub async fn save_dag(
             }
         }
 
-        let Some(selected) = dialog.blocking_save_file() else {
+        let Some(path) = document_path(|| dialog.blocking_save_file())? else {
             return Ok(None);
         };
-        let path = selected.into_path().map_err(|error| error.to_string())?;
         save_document(&FileStore::new(path.clone()), &document)?;
         Ok(Some(path.to_string_lossy().into_owned()))
     })
