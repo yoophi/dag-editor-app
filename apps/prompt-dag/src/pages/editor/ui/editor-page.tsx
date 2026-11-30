@@ -5,8 +5,8 @@ import {
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
 import { ArrowLeft, CircleCheck, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { useEffect, useMemo, useState } from "react";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, HoveredNode, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -46,6 +46,12 @@ export function EditorPage() {
   const selectedId = editor.selected?.id;
   useEffect(() => { if (selectedId) setTab("inspector"); }, [selectedId]);
   const [subdagsExpanded, setSubdagsExpanded] = useState(false);
+  // the node under the pointer, with the nodes one line away: they and the lines between are drawn bolder
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const hovered = useMemo(() => hoveredId === null ? null : {
+    id: hoveredId,
+    near: new Set(editor.edges.flatMap((edge) => edge.source === hoveredId ? [edge.target] : edge.target === hoveredId ? [edge.source] : [])),
+  }, [hoveredId, editor.edges]);
   // how finished steps are drawn: a view setting like the one above, never saved
   const [doneView, setDoneView] = useState<"show" | "dim" | "hide">("show");
   // the right-click menu of a line (its shape, cutting it) or of a node (its type)
@@ -144,6 +150,7 @@ export function EditorPage() {
       )}
       <div className="editor-workspace">
         <section className="editor-canvas" aria-label="DAG 캔버스" data-done-view={doneView}>
+          <HoveredNode.Provider value={hovered}>
           <SubdagsExpanded.Provider value={subdagsExpanded}>
           <ReactFlow
             key={editor.documentKey}
@@ -162,6 +169,8 @@ export function EditorPage() {
             panOnDrag={panButtons}
             panOnScroll
             fitViewOptions={fitOptions}
+            onNodeMouseEnter={(_, node) => { if (node.type !== "block") setHoveredId(node.id); }}
+            onNodeMouseLeave={() => setHoveredId(null)}
             onNodeDoubleClick={(_, node) => { if (node.type === "subdag") editor.enter(node.id); }}
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
@@ -235,6 +244,7 @@ export function EditorPage() {
             <Controls />
           </ReactFlow>
           </SubdagsExpanded.Provider>
+          </HoveredNode.Provider>
           {menu && (
             <div
               className="editor-menu"
