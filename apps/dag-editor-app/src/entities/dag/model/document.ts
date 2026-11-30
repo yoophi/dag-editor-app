@@ -318,8 +318,11 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
 /** The steps a DAG starts with and the steps it finishes on: where lines from outside a sub DAG arrive and leave. */
 function ends(dag: Dag) {
   // context nodes and their lines are guidance, not part of the flow
-  const steps = dag.nodes.filter((node) => node.kind !== "context");
-  const forward = dag.edges.filter((edge) => !edge.back && steps.some((node) => node.id === edge.source));
+  const flow = dag.nodes.filter((node) => node.kind !== "context");
+  const forward = dag.edges.filter((edge) => !edge.back && flow.some((node) => node.id === edge.source));
+  // a step with no lines at all (just added, say) is not yet part of the flow, unless every step is like that
+  const joined = flow.filter((node) => forward.some((edge) => edge.source === node.id || edge.target === node.id));
+  const steps = joined.length > 0 ? joined : flow;
   return {
     firsts: steps.filter((node) => !forward.some((edge) => edge.target === node.id)),
     lasts: steps.filter((node) => !forward.some((edge) => edge.source === node.id)),

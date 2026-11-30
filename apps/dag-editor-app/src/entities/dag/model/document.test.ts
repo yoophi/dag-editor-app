@@ -172,6 +172,15 @@ test("a node's colour is saved, and painted on a plain task through its style", 
   expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
 });
 
+test("a step just added inside a sub DAG is not wired to the outside until it is connected", () => {
+  const step = (id: string) => ({ id, title: id, prompt: "", x: 0, y: 0 });
+  const parent: Dag = { version: 1, nodes: [step("before"), { ...step("g"), kind: "subdag" }], edges: [{ source: "before", target: "g" }] };
+  const inner: Dag = { version: 1, nodes: [step("a"), step("b"), step("new")], edges: [{ source: "a", target: "b" }] };
+  expect(boundary(parent, "g", inner).edges.map((edge) => edge.id)).toEqual(["ghost:in->a", "b->ghost:out"]);
+  // with nothing connected yet, every step is a way in and out
+  expect(boundary(parent, "g", { ...inner, edges: [] }).edges).toHaveLength(6);
+});
+
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);
