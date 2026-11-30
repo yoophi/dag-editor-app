@@ -54,3 +54,6 @@ jobs:
 
       - name: Build frontend
         run: pnpm build
+
+      - name: Smoke test the app window
+        run: scripts/smoke.sh
