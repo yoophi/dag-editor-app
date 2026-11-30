@@ -2,6 +2,7 @@ import { Handle, Position, useUpdateNodeInternals, type NodeProps } from "@xyflo
 import { useEffect } from "react";
 import { Check } from "lucide-react";
 import { branchLabels, type DagNode } from "../model/document";
+import { useNear } from "./hovered";
 import "./condition-node.css";
 
 /**
@@ -9,12 +10,13 @@ import "./condition-node.css";
  * bottom; in a vertical stack (`thenDown`) the two swap, so the main flow keeps running down the column.
  */
 export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
+  const near = useNear(id);
   const [right, bottom] = data.thenDown ? (["else", "then"] as const) : (["then", "else"] as const);
   // React Flow only notices a handle that moved when told to look again
   const refresh = useUpdateNodeInternals();
   useEffect(() => refresh(id), [id, data.thenDown, refresh]);
   return (
-    <div className="condition-node" data-done={!!data.done} data-selected={selected}>
+    <div className="condition-node" data-near={near} data-done={!!data.done} data-selected={selected}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" style={{ fill: data.color }} />
       </svg>

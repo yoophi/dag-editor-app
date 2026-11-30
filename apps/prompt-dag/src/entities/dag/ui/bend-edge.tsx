@@ -4,6 +4,7 @@ import {
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { DagEdge } from "../model/document";
 import { stepRoute } from "../model/layout";
+import { useTouching } from "./hovered";
 import "./bend-edge.css";
 
 type Point = { x: number; y: number };
@@ -22,6 +23,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
   const { id, data, label, markerEnd } = props;
   const { screenToFlowPosition, updateEdgeData } = useReactFlow();
   const [hovered, setHovered] = useState(false);
+  const touching = useTouching(props.source, props.target);
   const from = useInternalNode(props.source);
   const to = useInternalNode(props.target);
   let ends = { ...props };
@@ -100,7 +102,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
 
   return (
     <>
-      <g data-finished={finished} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <g data-finished={finished} data-touching={touching} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
         <BaseEdge id={id} path={path} markerEnd={markerEnd} />
       </g>
       <EdgeLabelRenderer>
