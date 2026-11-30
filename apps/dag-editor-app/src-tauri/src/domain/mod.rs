@@ -5,12 +5,27 @@ const MAX_NODES: usize = 1000;
 const MAX_EDGES: usize = 5000;
 const MAX_TITLE_LENGTH: usize = 160;
 const MAX_PROMPT_LENGTH: usize = 20_000;
+const MAX_BLOCKS: usize = 200;
 
 #[derive(Debug, PartialEq)]
 pub struct Dag {
     pub version: u8,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
+    pub blocks: Vec<Block>,
+}
+
+/// A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order.
+#[derive(Debug, PartialEq)]
+pub struct Block {
+    pub id: String,
+    pub title: String,
+    /// `#rrggbb`
+    pub color: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +72,7 @@ pub enum Shape {
 
 impl Dag {
     pub fn empty() -> Self {
-        Self { version: VERSION, nodes: Vec::new(), edges: Vec::new() }
+        Self { version: VERSION, nodes: Vec::new(), edges: Vec::new(), blocks: Vec::new() }
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -66,6 +81,24 @@ impl Dag {
         }
         if self.nodes.len() > MAX_NODES || self.edges.len() > MAX_EDGES {
             return Err("A document can hold at most 1,000 nodes and 5,000 edges.");
+        }
+
+        if self.blocks.len() > MAX_BLOCKS {
+            return Err("A document can hold at most 200 background blocks.");
+        }
+        let mut block_ids = HashSet::new();
+        for block in &self.blocks {
+            let hex = block.color.strip_prefix('#').unwrap_or("");
+            if block.id.trim().is_empty() || block.id.len() > 128 || !block_ids.insert(block.id.as_str()) {
+                return Err("The document contains an invalid or duplicate block ID.");
+            }
+            // the colour ends up in a style attribute, so nothing but a plain hex value gets through
+            if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err("A block colour must look like #rrggbb.");
+            }
+            if block.title.chars().count() > MAX_TITLE_LENGTH || !(block.width > 0.0 && block.height > 0.0) {
+                return Err("A block needs a positive size and a title of at most 160 characters.");
+            }
         }
 
         let mut indegree = HashMap::<&str, usize>::new();

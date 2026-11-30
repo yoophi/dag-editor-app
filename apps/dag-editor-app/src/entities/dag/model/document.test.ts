@@ -57,6 +57,19 @@ test("unconnected steps are offered as parallel work, a condition's two exits ar
   expect(branched).not.toContain("병렬 진행 가능");
 });
 
+test("background blocks round-trip and stay out of the prompt", () => {
+  const dag: Dag = {
+    version: 1,
+    nodes: [{ id: "a", title: "A", prompt: "", x: 0, y: 0 }],
+    edges: [],
+    blocks: [{ id: "g", title: "그룹", color: "#aabbcc", x: -20, y: -40, width: 300, height: 160 }],
+  };
+  const flow = fromDag(dag);
+  expect(flow.nodes.map((node) => node.type)).toEqual(["block", undefined]);
+  expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
+  expect(composePrompt(dag)).not.toContain("그룹");
+});
+
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);

@@ -1,8 +1,9 @@
 export { liveDocument, onAgentDocument, openDocument, saveDocument, syncDocument } from "./api/documents";
 export { alignNodes, boxOf, snapToGuides, stepRoute, type Alignment, type Guides } from "./model/layout";
 export { BendEdge } from "./ui/bend-edge";
+export { BlockNode } from "./ui/block-node";
 export { ConditionNode } from "./ui/condition-node";
 export {
-  branchLabels, composePrompt, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  branchLabels, composePrompt, defaultBlockColor, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "./model/document";
