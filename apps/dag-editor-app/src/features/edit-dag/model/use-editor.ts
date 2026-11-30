@@ -94,7 +94,51 @@ export function useEditor() {
     if (frame) setEdges((current) => [...current.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)), ...ghostEdges]);
   }, [ghostEdges.map((edge) => edge.id).join()]);
 
+  // Undo history: each entry is a canvas and the sub DAGs it was entered through, which together are a whole document.
+  // `present` is the last settled state; a burst of changes (a drag, typing) settles into one entry.
+  // `key` is the whole document as text, to tell a real change from the same state arriving again.
+  type Moment = { view: Dag; stack: typeof stack; key: string };
+  const history = useRef<{ past: Moment[]; future: Moment[]; present: Moment | null; restoring: boolean }>(
+    { past: [], future: [], present: null, restoring: false },
+  );
+  const [steps, setSteps] = useState({ undo: 0, redo: 0 });
+  useEffect(() => {
+    const record = history.current;
+    const moment = { view, stack, key: snapshot };
+    if (record.restoring || !record.present || record.present.key === snapshot) {
+      record.restoring = false;
+      record.present = moment;
+      return;
+    }
+    const timer = setTimeout(() => {
+      record.past = [...record.past.slice(-99), record.present!];
+      record.future = [];
+      record.present = moment;
+      setSteps({ undo: record.past.length, redo: 0 });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [snapshot]);
+
+  /** Steps the document back (`undo`) or forward again. */
+  function travel(undo: boolean) {
+    const record = history.current;
+    const [from, to] = undo ? [record.past, record.future] : [record.future, record.past];
+    const now = { view, stack, key: snapshot };
+    // changes still settling are a state of their own: undoing them returns to `present` without popping
+    const unsettled = record.present !== null && record.present.key !== snapshot;
+    const target = undo && unsettled ? record.present : from.pop();
+    if (!target) return;
+    to.push(undo && unsettled ? now : record.present ?? now);
+    record.present = target;
+    record.restoring = true;
+    setSteps({ undo: record.past.length, redo: record.future.length });
+    show(target.view, target.stack, false);
+  }
+
   function replace(document: Dag, filePath: string | null) {
+    // another document starts a history of its own
+    history.current = { past: [], future: [], present: null, restoring: false };
+    setSteps({ undo: 0, redo: 0 });
     const next = fromDag(document);
     setSaved(JSON.stringify(toDag(next.nodes, next.edges)));
     show(document, []);
@@ -255,6 +299,10 @@ export function useEditor() {
       setNodes((current) => current.map((node) => ({ ...node, selected: on && node.selectable !== false })));
       setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
     },
+    canUndo: steps.undo > 0 || (history.current.present !== null && history.current.present.key !== snapshot),
+    canRedo: steps.redo > 0,
+    undo: () => travel(true),
+    redo: () => travel(false),
     canDistribute: nodes.filter((node) => node.selected).length > 2,
     distribute: (axis: "x" | "y") => setNodes((current) => distributeNodes(current, axis)),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
