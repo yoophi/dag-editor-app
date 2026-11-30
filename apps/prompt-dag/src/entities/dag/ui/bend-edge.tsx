@@ -40,7 +40,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
     }
   }
   // how many of the two steps this line joins are finished, for the canvas's "finished work" view setting
-  const finished = Number(!!from?.data.done) + Number(!!to?.data.done);
+  const finished = Number(from?.data.status === "done") + Number(to?.data.status === "done");
   const { sourceX, sourceY, targetX, targetY } = ends;
   const stacked = ends.targetPosition === Position.Top;
   const midX = (sourceX + targetX) / 2;

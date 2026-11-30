@@ -108,7 +108,11 @@ mod tests {
         .unwrap();
         assert_eq!(plan.name, "PromptDAG 개선 계획");
         assert!(
-            plan.document.nodes.iter().any(|node| node.done) && !plan.document.blocks.is_empty()
+            plan.document
+                .nodes
+                .iter()
+                .any(|node| node.status == crate::domain::Status::Done)
+                && !plan.document.blocks.is_empty()
         );
     }
 

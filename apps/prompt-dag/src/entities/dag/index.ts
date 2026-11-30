@@ -8,6 +8,6 @@ export { TaskNode } from "./ui/task-node";
 export { ContextNode } from "./ui/context-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
-  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
-  starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat,
+  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, statusLabels, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat, type Status,
 } from "./model/document";

@@ -84,7 +84,7 @@ fn tools() -> Value {
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
                                 "color": { "type": "string", "description": "The node's own background, #rrggbb. Omit for the default." },
-                                "done": { "type": "boolean", "description": "True for a step that is already finished." },
+                                "status": { "enum": ["todo", "doing", "done"], "description": "How far the step is; defaults to todo." },
                                 "thenDown": { "type": "boolean", "description": "condition only: true when the nodes are stacked top to bottom, so `then` leaves at the bottom and `else` on the right. Keep it as read." },
                                 "x": { "type": "number" },
                                 "y": { "type": "number" }
@@ -162,7 +162,7 @@ fn tools() -> Value {
                     "prompt": { "type": "string" },
                     "kind": { "enum": ["task", "condition", "context"] },
                     "color": { "type": "string", "description": "#rrggbb" },
-                    "done": { "type": "boolean", "description": "True once the step is finished: it shows a tick, and the prompt tells the agent to skip it. Mark your own steps done as you complete them." }
+                    "status": { "enum": ["todo", "doing", "done"], "description": "How far the step is. Set `doing` when you start a step and `done` when you finish it: the user watches the canvas to follow your progress. `doing` shows a blue edge, `done` a tick; a done step is skipped in the prompt." }
                 }
             }
         },

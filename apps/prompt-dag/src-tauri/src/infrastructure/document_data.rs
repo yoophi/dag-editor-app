@@ -1,4 +1,4 @@
-use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape};
+use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape, Status};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -79,8 +79,27 @@ struct NodeData {
         skip_serializing_if = "std::ops::Not::not"
     )]
     then_down: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(with = "StatusData", default = "todo", skip_serializing_if = "is_todo")]
+    status: Status,
+    // how a finished step was written before there was a status; read, never written
+    #[serde(default, skip_serializing)]
     done: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "Status", rename_all = "lowercase")]
+enum StatusData {
+    Todo,
+    Doing,
+    Done,
+}
+
+fn todo() -> Status {
+    Status::Todo
+}
+
+fn is_todo(status: &Status) -> bool {
+    *status == Status::Todo
 }
 
 #[derive(Deserialize, Serialize)]
@@ -147,7 +166,7 @@ impl From<DocumentData> for Dag {
                     dag: node.dag.map(Dag::from),
                     color: node.color,
                     then_down: node.then_down,
-                    done: node.done,
+                    status: if node.done { Status::Done } else { node.status },
                 })
                 .collect(),
             edges: data
@@ -199,7 +218,8 @@ impl From<&Dag> for DocumentData {
                     dag: node.dag.as_ref().map(DocumentData::from),
                     color: node.color.clone(),
                     then_down: node.then_down,
-                    done: node.done,
+                    status: node.status,
+                    done: false,
                 })
                 .collect(),
             edges: document

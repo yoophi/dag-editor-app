@@ -43,6 +43,15 @@ pub enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Status {
+    Todo,
+    /// Under way: the prompt tells the agent to pick it up where it was left.
+    Doing,
+    /// Finished: the prompt tells the agent to skip it.
+    Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Branch {
     Then,
     Else,
@@ -62,8 +71,8 @@ pub struct Node {
     pub color: Option<String>,
     /// A condition turned for a vertical stack: then leaves at the bottom, else on the right.
     pub then_down: bool,
-    /// Already finished: the prompt tells the agent to skip it.
-    pub done: bool,
+    /// How far the step is.
+    pub status: Status,
 }
 
 #[derive(Debug, PartialEq)]
