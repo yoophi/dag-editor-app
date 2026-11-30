@@ -1,7 +1,7 @@
 import { Position, type Edge, type Node } from "@xyflow/react";
 
 /** A step, or a background block (`type: "block"`) that only carries a label and a colour. */
-export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag }>;
+export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; thenDown?: boolean }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
@@ -15,9 +15,10 @@ export const branchLabels: Record<Branch, string> = { then: "참", else: "거짓
 export type Kind = "task" | "condition" | "subdag" | "context";
 /**
  * A `subdag` step carries a nested DAG in `dag` and is drawn as one box.
+ * `thenDown` turns a condition for a vertical stack: 참 leaves at the bottom and 거짓 on the right.
  * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
  */
-type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string };
+type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string; thenDown?: boolean };
 /**
  * `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it.
  * `maxLoops` caps how often that loop may be taken before the agent must stop and report.
@@ -47,7 +48,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
       id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" ? node.type : undefined,
-      dag: node.data.dag, color: node.data.color, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+      dag: node.data.dag, color: node.data.color, thenDown: node.data.thenDown || undefined, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape, maxLoops: data?.maxLoops,
@@ -83,7 +84,7 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       id: node.id,
       type: node.kind === "condition" || node.kind === "subdag" || node.kind === "context" ? node.kind : undefined,
       position: { x: node.x, y: node.y },
-      data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color },
+      data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color, thenDown: node.thenDown },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
       // held by a locked block: clicks fall through to the block, which carries the node along
@@ -152,7 +153,9 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
   }
   const left = Math.min(...dag.nodes.map((node) => node.x));
   const top = Math.min(...dag.nodes.map((node) => node.y));
-  const forward = dag.edges.filter((edge) => !edge.back);
+  // context nodes are guidance, not flow: their lines do not pull steps into columns, and they are placed last
+  const guides = new Set(dag.nodes.filter((node) => node.kind === "context").map((node) => node.id));
+  const forward = dag.edges.filter((edge) => !edge.back && !guides.has(edge.source));
   const column = new Map<string, number>();
   // a step that branched off sideways, and the step it branched from
   const beside = new Map<string, string>();
@@ -160,8 +163,8 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
   const place = (id: string) => {
     const fresh = forward
       .filter((edge) => edge.source === id && !column.has(edge.target))
-      // a condition's 거짓 leaves from its bottom corner, so that is the line that keeps the column
-      .sort((a, b) => Number(a.branch === "then") - Number(b.branch === "then"));
+      // a stacked condition is turned so 참 leaves from its bottom corner: that is the line that keeps the column
+      .sort((a, b) => Number(a.branch === "else") - Number(b.branch === "else"));
     // give every line out of this step its column before going deeper, so the nearest branch gets the nearest column
     fresh.forEach((edge, index) => {
       column.set(edge.target, index === 0 ? column.get(id)! : columns++);
@@ -169,7 +172,7 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
     });
     fresh.forEach((edge) => place(edge.target));
   };
-  for (const node of dag.nodes) {
+  for (const node of [...dag.nodes].sort((a, b) => Number(guides.has(a.id)) - Number(guides.has(b.id)))) {
     if (column.has(node.id) || forward.some((edge) => edge.target === node.id)) continue;
     column.set(node.id, columns++);
     place(node.id);
@@ -186,6 +189,7 @@ export function stackVertically(whole: Dag, ids: Set<string>): Dag | string {
     nodes: whole.nodes.map((node) => column.has(node.id)
       ? {
         ...node,
+        thenDown: node.kind === "condition" || undefined,
         x: left + column.get(node.id)! * 280 + (sizes.subdag[0] - sizes[node.kind ?? "task"][0]) / 2,
         y: top + row.get(node.id)! * 130,
       }

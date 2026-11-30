@@ -71,6 +71,12 @@ struct NodeData {
     dag: Option<DocumentData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     color: Option<String>,
+    #[serde(
+        rename = "thenDown",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    then_down: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -136,6 +142,7 @@ impl From<DocumentData> for Dag {
                     y: node.y,
                     dag: node.dag.map(Dag::from),
                     color: node.color,
+                    then_down: node.then_down,
                 })
                 .collect(),
             edges: data
@@ -185,6 +192,7 @@ impl From<&Dag> for DocumentData {
                     y: node.y,
                     dag: node.dag.as_ref().map(DocumentData::from),
                     color: node.color.clone(),
+                    then_down: node.then_down,
                 })
                 .collect(),
             edges: document

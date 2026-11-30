@@ -142,3 +142,4 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor-side .editor-row { align-items: flex-end; }
 .editor-menu-field { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid #e6e2d4; color: #636958; font-weight: 600; }
 .editor-menu-field input { width: 100%; padding: 5px 8px; border: 1px solid #dcd8ca; border-radius: 6px; background: #fff; }
+.editor-side .editor-check { flex-direction: row; align-items: center; gap: 8px; }
