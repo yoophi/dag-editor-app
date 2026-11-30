@@ -18,7 +18,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "get_dag",
-            "description": "Read the DAG the user currently sees in the DAG Editor desktop app, including their latest edits, \
+            "description": "Read the DAG the user currently sees in the PromptDAG desktop app, including their latest edits, \
     together with `prompt`: the execution prompt the app composed from it (steps numbered in dependency order). \
     Call this before changing the DAG and whenever you need the user's current version. \
     `prompt` is empty for a moment right after `set_dag`; read again if you need it.",
@@ -26,7 +26,7 @@ fn tools() -> Value {
         },
         {
             "name": "set_dag",
-            "description": "Replace the whole DAG shown in the DAG Editor desktop app; the canvas updates immediately and the user can keep editing it. \
+            "description": "Replace the whole DAG shown in the PromptDAG desktop app; the canvas updates immediately and the user can keep editing it. \
     To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
     A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
     A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"then\" or \"else\". \
@@ -126,7 +126,7 @@ fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
         "initialize" => json!({
             "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "dag-editor", "version": env!("CARGO_PKG_VERSION") }
+            "serverInfo": { "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") }
         }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),

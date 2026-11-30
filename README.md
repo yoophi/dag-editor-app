@@ -1,4 +1,4 @@
-# DAG Editor
+# PromptDAG
 
 에이전틱 코딩 프롬프트를 DAG로 그리고 고친 뒤, 실행용 프롬프트로 내보내는 데스크톱 앱이다. Tauri 2와 React Flow로 만들었다.
 
@@ -60,7 +60,7 @@ pnpm dev
 앱이 켜져 있는 동안 `127.0.0.1:7438`에서 MCP 서버가 돈다. 저장소에는 `.mcp.json`이 들어 있고, 다른 프로젝트에서는 아래처럼 연결한다.
 
 ```sh
-claude mcp add --transport http dag-editor http://127.0.0.1:7438/mcp
+claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 ```
 
 | 도구 | 하는 일 |
@@ -110,8 +110,8 @@ edges:
 
 프런트엔드는 Feature-Sliced Design, 백엔드는 헥사고날 구조를 따른다.
 
-- `apps/dag-editor-app/src`: `app` → `pages/editor` → `features/edit-dag` → `entities/dag`(문서 모델, 프롬프트 합성, 노드·선 컴포넌트)
-- `apps/dag-editor-app/src-tauri/src`: `domain`(검증) · `application`(유스케이스와 포트) · `inbound`(Tauri 커맨드, MCP) · `infrastructure`(파일 저장, 웹뷰 알림)
+- `apps/prompt-dag/src`: `app` → `pages/editor` → `features/edit-dag` → `entities/dag`(문서 모델, 프롬프트 합성, 노드·선 컴포넌트)
+- `apps/prompt-dag/src-tauri/src`: `domain`(검증) · `application`(유스케이스와 포트) · `inbound`(Tauri 커맨드, MCP) · `infrastructure`(파일 저장, 웹뷰 알림)
 
 ## 검증
 

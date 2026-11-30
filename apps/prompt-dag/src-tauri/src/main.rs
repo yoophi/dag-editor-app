@@ -37,5 +37,5 @@ fn main() {
             inbound::sync_dag
         ])
         .run(tauri::generate_context!())
-        .expect("failed to run DAG Editor");
+        .expect("failed to run PromptDAG");
 }
