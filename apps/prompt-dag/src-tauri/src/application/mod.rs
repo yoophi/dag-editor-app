@@ -48,6 +48,16 @@ impl LiveDag {
         Ok(())
     }
 
+    /// An agent changes part of the DAG: `change` gets the current one and returns the next, all under one lock.
+    pub fn edit(&self, change: impl FnOnce(&Dag) -> Result<Dag, String>) -> Result<(), String> {
+        let mut state = self.state.lock().unwrap();
+        let next = change(&state.0)?;
+        next.validate()?;
+        *state = (next, Prompts::new());
+        self.notifier.replaced(&state.0);
+        Ok(())
+    }
+
     /// The webview reports what the user sees now.
     pub fn sync(&self, document: Dag, prompts: Prompts) -> Result<(), String> {
         document.validate()?;
