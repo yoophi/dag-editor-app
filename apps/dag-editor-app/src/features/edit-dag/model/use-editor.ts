@@ -248,6 +248,11 @@ export function useEditor() {
     stackSelected: () => show(
       stackVertically(view, new Set(nodes.filter((node) => node.selected).map((node) => node.id))), stack, false,
     ),
+    /** Selects every node that can be selected, or clears the selection of nodes and lines. */
+    selectAll: (on: boolean) => {
+      setNodes((current) => current.map((node) => ({ ...node, selected: on && node.selectable !== false })));
+      setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
+    },
     canDistribute: nodes.filter((node) => node.selected).length > 2,
     distribute: (axis: "x" | "y") => setNodes((current) => distributeNodes(current, axis)),
     align: (alignment: Alignment) => setNodes((current) => alignNodes(current, alignment)), path, dirty, pending, error,
