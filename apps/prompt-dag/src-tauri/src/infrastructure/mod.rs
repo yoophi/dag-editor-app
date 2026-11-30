@@ -42,6 +42,35 @@ impl FileStore {
     }
 }
 
+/// Writes the coordinate key as `"y"`. The YAML 1.1 specification lists a bare `y` among the booleans; PyYAML does
+/// not follow it there and reads the key as text either way, but a reader that does would turn every position into
+/// `{x: 0, true: 28}`, and the quotes cost nothing. Only a line that is exactly the key and a number is touched,
+/// and never inside a block scalar, so a prompt that happens to contain "y: 5" stays as written.
+fn quote_y_keys(yaml: &str) -> String {
+    let mut block: Option<usize> = None;
+    let mut out = String::with_capacity(yaml.len() + 64);
+    for line in yaml.lines() {
+        let indent = line.len() - line.trim_start().len();
+        if block.is_some_and(|key| line.trim().is_empty() || indent > key) {
+            out.push_str(line);
+        } else {
+            block = None;
+            let (key, value) = line.trim_start().split_once(": ").unwrap_or(("", ""));
+            if key == "y" && value.parse::<f64>().is_ok() {
+                out.push_str(&format!("{}\"y\": {value}", &line[..indent]));
+            } else {
+                // `key: |-` (or `>`) opens a block that runs while lines stay indented deeper than the key
+                if value.starts_with('|') || value.starts_with('>') {
+                    block = Some(indent);
+                }
+                out.push_str(line);
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
 impl DocumentStore for FileStore {
     fn read(&self) -> Result<Dag, String> {
         let file =
@@ -78,7 +107,13 @@ impl DocumentStore for FileStore {
                     .map_err(|error| error.to_string())
                     .and_then(|()| writer.write_all(b"\n").map_err(|error| error.to_string()))
             } else {
-                serde_norway::to_writer(&mut writer, &data).map_err(|error| error.to_string())
+                serde_norway::to_string(&data)
+                    .map_err(|error| error.to_string())
+                    .and_then(|yaml| {
+                        writer
+                            .write_all(quote_y_keys(&yaml).as_bytes())
+                            .map_err(|error| error.to_string())
+                    })
             }
             .map_err(|error| format!("Could not write the document: {error}"))?;
             writer
@@ -245,6 +280,31 @@ mod tests {
         assert!(parse(r#"{"version":3,"nodes":[],"edges":[]}"#)
             .validate()
             .is_err());
+    }
+
+    #[test]
+    fn yaml_quotes_the_y_key_but_leaves_prompts_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = FileStore::new(directory.path().join("keys.dag.yaml"));
+        let document = parse(
+            r#"{"nodes":[{"id":"a","title":"A","prompt":"좌표를 적는다:\ny: 5\n  y: 6","x":1.5,"y":-28},{"id":"b","title":"y: 7","x":0,"y":0}],"edges":[{"source":"a","target":"b","bend":{"x":3,"y":4}}]}"#,
+        );
+        save_document(&store, &document).unwrap();
+        let text = std::fs::read_to_string(&store.path).unwrap();
+        // every coordinate, of a node and of a line's bend, is written with a quoted key
+        assert_eq!(text.matches("\"y\": ").count(), 3, "{text}");
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.trim_start().starts_with("y: ") && !line.starts_with("    ")),
+            "{text}"
+        );
+        // the prompt's own lines and a title that looks like the key are untouched
+        assert!(
+            text.contains("    y: 5\n      y: 6\n") && text.contains("title: 'y: 7'"),
+            "{text}"
+        );
+        assert_eq!(open_document(&store).unwrap(), document);
     }
 
     #[test]
