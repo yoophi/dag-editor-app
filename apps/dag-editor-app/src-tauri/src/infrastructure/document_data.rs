@@ -1,4 +1,4 @@
-use crate::domain::{Branch, Dag, Edge, Kind, Node, Shape};
+use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -6,6 +6,20 @@ pub struct DocumentData {
     version: u8,
     nodes: Vec<NodeData>,
     edges: Vec<EdgeData>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    blocks: Vec<BlockData>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct BlockData {
+    id: String,
+    #[serde(default)]
+    title: String,
+    color: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -106,6 +120,19 @@ impl From<DocumentData> for Dag {
                     shape: edge.shape,
                 })
                 .collect(),
+            blocks: data
+                .blocks
+                .into_iter()
+                .map(|block| Block {
+                    id: block.id,
+                    title: block.title,
+                    color: block.color,
+                    x: block.x,
+                    y: block.y,
+                    width: block.width,
+                    height: block.height,
+                })
+                .collect(),
         }
     }
 }
@@ -136,6 +163,19 @@ impl From<&Dag> for DocumentData {
                     back: edge.back,
                     bend: edge.bend.map(|(x, y)| PointData { x, y }),
                     shape: edge.shape,
+                })
+                .collect(),
+            blocks: document
+                .blocks
+                .iter()
+                .map(|block| BlockData {
+                    id: block.id.clone(),
+                    title: block.title.clone(),
+                    color: block.color.clone(),
+                    x: block.x,
+                    y: block.y,
+                    width: block.width,
+                    height: block.height,
                 })
                 .collect(),
         }

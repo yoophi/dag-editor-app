@@ -3,15 +3,15 @@ import "@xyflow/react/dist/style.css";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
 } from "lucide-react";
-import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Spline, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { Copy, CornerDownRight, FolderOpen, GitFork, Minus, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, ConditionNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
 const edgeOptions = { markerEnd: { type: MarkerType.ArrowClosed } };
 const deleteKeys = ["Backspace", "Delete"];
-const nodeTypes = { condition: ConditionNode };
+const nodeTypes = { condition: ConditionNode, block: BlockNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
   ["left", "왼쪽 맞춤", AlignStartVertical],
@@ -113,6 +113,10 @@ export function EditorPage() {
                   <Icon size={16} />
                 </button>
               ))}
+              <span className="editor-divider" />
+              <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드 뒤에 배경 블록 만들기" onClick={editor.addBlock}>
+                <SquareDashed size={16} /> 배경 만들기
+              </button>
             </Panel>
             <ViewportPortal>
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
@@ -161,8 +165,27 @@ export function EditorPage() {
         </section>
         <aside className="editor-side">
           <section aria-label="선택한 작업">
-            <h2>{editor.selected?.type === "condition" ? "선택한 조건" : "선택한 작업"}</h2>
-            {editor.selected ? (
+            <h2>{editor.selected?.type === "block" ? "선택한 배경" : editor.selected?.type === "condition" ? "선택한 조건" : "선택한 작업"}</h2>
+            {editor.selected?.type === "block" ? (
+              <>
+                <label>
+                  제목
+                  <input
+                    value={editor.selected.data.label}
+                    maxLength={maxTitleLength}
+                    onChange={(event) => editor.updateSelected({ label: event.target.value })}
+                  />
+                </label>
+                <label>
+                  색
+                  <input
+                    type="color"
+                    value={editor.selected.data.color}
+                    onChange={(event) => editor.updateSelected({ color: event.target.value })}
+                  />
+                </label>
+              </>
+            ) : editor.selected ? (
               <>
                 <label>
                   유형

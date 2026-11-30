@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, snapToGuides, type Alignment, type Guides,
-  composePrompt, createsCycle, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  composePrompt, createsCycle, defaultBlockColor, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
 
@@ -130,6 +130,22 @@ export function useEditor() {
         if (guides.x !== undefined || guides.y !== undefined) setGuides({});
       }
       onNodesChange(changes);
+    },
+    canAddBlock: nodes.some((node) => node.selected && node.type !== "block"),
+    /** Puts a background block behind the selected nodes, sized to hold them with room for its title. */
+    addBlock: () => {
+      const boxes = nodes.filter((node) => node.selected && node.type !== "block").map(boxOf);
+      if (boxes.length === 0) return;
+      const x = Math.min(...boxes.map((box) => box.x)) - 24;
+      const y = Math.min(...boxes.map((box) => box.y)) - 44;
+      const width = Math.max(...boxes.map((box) => box.x + box.width)) + 24 - x;
+      const height = Math.max(...boxes.map((box) => box.y + box.height)) + 24 - y;
+      const block = fromDag({
+        version: 1, nodes: [], edges: [],
+        blocks: [{ id: crypto.randomUUID(), title: "그룹", color: defaultBlockColor, x, y, width, height }],
+      }).nodes[0];
+      // first in the list so it is drawn underneath everything else
+      setNodes((current) => [block, ...current]);
     },
     /** Turns the selected node into a task or a condition, fixing the lines that leave it to suit. */
     setKind: (kind: "task" | "condition") => {

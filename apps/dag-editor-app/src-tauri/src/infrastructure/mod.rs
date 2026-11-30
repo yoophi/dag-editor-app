@@ -89,7 +89,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = JsonFileStore::new(directory.path().join("test.dag.json"));
         let mut document = parse(
-            r#"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","shape":"step"},{"source":"b","target":"a","branch":"no","back":true,"bend":{"x":12.5,"y":-80}}]}"#,
+            r##"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","shape":"step"},{"source":"b","target":"a","branch":"no","back":true,"bend":{"x":12.5,"y":-80}}],"blocks":[{"id":"g","title":"검증 구간","color":"#7c9cbf","x":-24,"y":-44,"width":400,"height":160}]}"##,
         );
 
         save_document(&store, &document).unwrap();
@@ -116,6 +116,18 @@ mod tests {
         assert_eq!(open_document(&store).unwrap().edges.len(), 2);
         std::fs::write(&path, serde_json::to_vec(&DocumentData::from(&document)).unwrap()).unwrap();
         assert!(open_document(&store).is_err());
+    }
+
+    #[test]
+    fn rejects_blocks_with_unsafe_colours_or_no_size() {
+        for block in [
+            r##"{"id":"g","color":"red","x":0,"y":0,"width":10,"height":10}"##,
+            r##"{"id":"g","color":"#12345;x","x":0,"y":0,"width":10,"height":10}"##,
+            r##"{"id":"g","color":"#123456","x":0,"y":0,"width":0,"height":10}"##,
+        ] {
+            let document = parse(&format!(r##"{{"version":1,"nodes":[],"edges":[],"blocks":[{block}]}}"##));
+            assert!(document.validate().is_err(), "{block}");
+        }
     }
 
     #[test]

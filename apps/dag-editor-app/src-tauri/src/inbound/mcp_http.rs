@@ -30,6 +30,7 @@ Call this before changing the DAG and whenever you need the user's current versi
 To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
 A node is a task, or a condition (`kind: \"condition\"`, drawn as a diamond). Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
 The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
+`blocks` are optional coloured rectangles drawn behind nodes to group them visually; they do not affect the order. \
 Lay nodes out left to right: about 240 apart on x, about 120 apart on y for parallel nodes. Write titles and prompts in the user's language.",
             "inputSchema": {
                 "type": "object",
@@ -47,6 +48,23 @@ Lay nodes out left to right: about 240 apart on x, about 120 apart on y for para
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
                                 "x": { "type": "number" },
                                 "y": { "type": "number" }
+                            }
+                        }
+                    },
+                    "blocks": {
+                        "type": "array",
+                        "description": "Background rectangles. Keep them as read; size one to cover the nodes it groups with about 24 of padding.",
+                        "items": {
+                            "type": "object",
+                            "required": ["id", "color", "x", "y", "width", "height"],
+                            "properties": {
+                                "id": { "type": "string" },
+                                "title": { "type": "string", "description": "Label shown in the block's corner." },
+                                "color": { "type": "string", "description": "#rrggbb" },
+                                "x": { "type": "number" },
+                                "y": { "type": "number" },
+                                "width": { "type": "number" },
+                                "height": { "type": "number" }
                             }
                         }
                     },
