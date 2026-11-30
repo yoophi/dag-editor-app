@@ -1,0 +1,450 @@
+# PromptDAG 개선 계획
+blocks:
+- color: "#7c9cbf"
+  height: 502.0
+  id: block-0
+  title: 문서 형식
+  width: 206.0
+  x: -28.0
+  "y": -46.0
+- color: "#b08bbf"
+  height: 242.0
+  id: block-1
+  title: 프롬프트
+  width: 206.0
+  x: 292.0
+  "y": 214.0
+- color: "#6fae8a"
+  height: 372.0
+  id: block-2
+  title: MCP
+  width: 206.0
+  x: 612.0
+  "y": 214.0
+- color: "#c9a24b"
+  height: 762.0
+  id: block-3
+  title: 문서화
+  width: 206.0
+  x: 932.0
+  "y": -46.0
+- color: "#d98c6a"
+  height: 372.0
+  id: block-4
+  title: 캔버스
+  width: 206.0
+  x: 1252.0
+  "y": -46.0
+- color: "#8f97a8"
+  height: 372.0
+  id: block-5
+  title: 품질
+  width: 206.0
+  x: 1572.0
+  "y": -46.0
+- color: "#5f9ea0"
+  height: 242.0
+  id: block-6
+  title: 실행 보기
+  width: 206.0
+  x: 1892.0
+  "y": 344.0
+- color: "#9a8fbf"
+  height: 372.0
+  id: block-7
+  title: 릴리스
+  width: 206.0
+  x: 1252.0
+  "y": 344.0
+- color: "#6fae8a"
+  height: 372.0
+  id: block-8
+  title: 고유 ID · 완료 표시
+  width: 206.0
+  x: 2212.0
+  "y": 84.0
+- color: "#c98a6b"
+  height: 242.0
+  id: block-9
+  title: 멀티 윈도우
+  width: 206.0
+  x: 2532.0
+  "y": 344.0
+edges:
+- source: format-v2
+  target: loop-limit
+- source: loop-limit
+  target: template-files
+- source: loop-limit
+  target: parallel-exact
+- source: parallel-exact
+  target: prompt-formats
+- source: loop-limit
+  target: mcp-partial
+- source: mcp-partial
+  target: agent-notice
+- source: readme
+  target: agent-skill
+- source: mcp-partial
+  target: agent-skill
+- source: condition-exits
+  target: back-route
+- source: ci-lint
+  target: window-e2e
+- source: template-files
+  target: release
+- source: prompt-formats
+  target: release
+- source: agent-notice
+  target: release
+- source: agent-skill
+  target: release
+- source: back-route
+  target: release
+- source: window-e2e
+  target: release
+- source: mcp-partial
+  target: run-status
+- source: run-status
+  target: run-view
+- source: mcp-partial
+  target: mcp-modern
+- source: template-files
+  target: yaml-keys
+- source: agent-skill
+  target: skill-trial
+- source: skill-trial
+  target: codex-plugin
+- source: window-e2e
+  target: click-e2e
+- source: release
+  target: publish
+- source: yaml-keys
+  target: publish
+- source: mcp-modern
+  target: publish
+- source: codex-plugin
+  target: publish
+- source: click-e2e
+  target: publish
+- source: run-view
+  target: publish
+- source: done-flag
+  target: done-visibility
+- source: done-flag
+  target: run-status
+- source: done-visibility
+  target: publish
+- source: mcp-partial
+  target: node-ids
+- source: node-ids
+  target: done-flag
+- source: back-route
+  target: hover
+- source: mcp-partial
+  target: windows
+- source: windows
+  target: windows-mcp
+- source: mcp-modern
+  target: windows-mcp
+- source: windows-mcp
+  target: run-status
+- source: windows-mcp
+  target: publish
+nodes:
+- id: rules
+  kind: context
+  prompt: |-
+    작업 하나에 브랜치와 PR 하나. 영어 Conventional Commits로 커밋하고, `pnpm check-types`·`pnpm test`·`pnpm build`가 통과한 상태에서만 올린다. CI가 성공일 때만 머지한다. 프로젝트 이름은 PromptDAG, 저장소는 yoophi/prompt-dag다. 같은 열의 작업은 같은 파일을 고치므로 위에서부터 차례로, 다른 열의 작업은 병렬로 진행한다.
+
+    진행 상황: 완료한 작업에는 체크가 붙는다(도구 모음의 '완료 작업'으로 흐리게 하거나 숨길 수 있다). 지금 19개가 끝났고 9개가 남았다. 바로 시작할 수 있는 것은 MCP 최신 리비전, 멀티 윈도우, 스킬 검증, 창 클릭 테스트다. 진행 상태 모델은 멀티 윈도우의 MCP 창 지정이 끝난 뒤에 한다(상태가 창에 딸리기 때문이다). 릴리스 공개는 서명 주체와 공개 범위를 사용자가 정해야 진행한다.
+  title: 작업 규칙 · 진행 상황
+  x: 0.0
+  "y": -210.0
+- done: true
+  id: format-v2
+  kind: task
+  prompt: |-
+    분기 값 `yes`/`no`는 YAML 1.1 도구가 불리언으로 읽는다. 값을 `then`/`else`처럼 안전한 이름으로 바꾸고 `version: 2`로 올린다. v1 파일은 열 때 자동으로 옮긴다.
+    닿는 곳: `document.ts`의 `Branch`, Rust `domain`·`document_data.rs`, MCP 스키마, 템플릿, YAML 테스트.
+    완료 조건: v1 `.dag.json`·`.dag.yaml`이 그대로 열리고 v2로 저장된다.
+  title: 문서 형식 v2와 마이그레이션
+  x: 0.0
+  "y": 0.0
+- done: true
+  id: loop-limit
+  kind: task
+  prompt: |-
+    되돌아가는 분기에 `maxLoops`를 둔다. 지금은 조건 노드의 프롬프트 문장으로만 적는다. 실행 프롬프트의 분기 안내에 '최대 N회'를 넣고, 인스펙터나 선 메뉴에서 고칠 수 있게 한다.
+    닿는 곳: `Link`, `composeSteps`, Rust `Edge`, 선 컨텍스트 메뉴.
+    완료 조건: 템플릿의 '3회 반복해도…' 문장이 필드로 옮겨진다.
+  title: 반복 상한을 모델에 넣기
+  x: 0.0
+  "y": 130.0
+- done: true
+  id: template-files
+  kind: task
+  prompt: |-
+    `document.ts`에 박혀 있는 템플릿 10여 개를 `templates/*.dag.yaml`로 옮기고 앱이 읽어 목록을 만든다. 사용자가 자기 템플릿을 폴더에 넣을 수 있게 한다.
+    닿는 곳: `templates` 상수, Rust 파일 읽기 커맨드, 템플릿 선택 UI.
+    완료 조건: 템플릿 왕복 테스트가 파일 기준으로 통과한다.
+  title: 템플릿을 YAML 파일로 분리
+  x: 0.0
+  "y": 260.0
+- done: true
+  id: parallel-exact
+  kind: task
+  prompt: |-
+    지금은 '같은 단계'끼리만 병렬로 적어서, 긴 줄기 옆의 외딴 작업이 줄기 첫 작업과만 병렬로 나온다. 서로 도달할 수 없는 작업 쌍을 기준으로 바꾼다. 드래그 중에도 합성이 도니 노드 1,000개에서 느려지지 않는지 잰다.
+    닿는 곳: `composeSteps`의 stage 계산.
+    완료 조건: 기존 병렬 테스트 통과 + 외딴 작업 사례 테스트 추가.
+  title: 병렬 표시를 도달 가능성으로
+  x: 320.0
+  "y": 260.0
+- done: true
+  id: prompt-formats
+  kind: task
+  prompt: |-
+    같은 DAG를 Markdown(현재), XML 태그, 체크리스트로 내보낼 수 있게 한다. 실행 프롬프트 탭에 형식 선택을 두고, MCP `get_dag`에도 형식 인자를 받는다.
+    닿는 곳: `composePrompt`, 실행 프롬프트 탭, `mcp_http.rs`.
+    완료 조건: 세 형식 모두 단계 순서와 분기 안내가 같다는 테스트.
+  title: 실행 프롬프트 출력 형식 선택
+  x: 320.0
+  "y": 390.0
+- done: true
+  id: mcp-partial
+  kind: task
+  prompt: |-
+    지금은 `set_dag`로 전체를 바꿔야 한다. `add_node`, `update_node`, `connect`, `remove`를 추가해 에이전트가 사용자의 배치와 다른 노드를 건드리지 않고 고칠 수 있게 한다.
+    닿는 곳: `mcp_http.rs`의 `tools`·`call`, `LiveDag`.
+    완료 조건: 부분 수정 후 `get_dag`에서 나머지 노드의 좌표와 선 모양이 그대로다.
+  title: MCP 부분 수정 도구
+  x: 640.0
+  "y": 260.0
+- done: true
+  id: agent-notice
+  kind: task
+  prompt: |-
+    에이전트가 캔버스를 바꾸면 사용자는 이유를 모른 채 화면이 달라진다. 변경 시 '에이전트가 N개 노드를 바꿈 · 되돌리기' 토스트를 띄운다. 실행 취소는 이미 에이전트 변경을 되돌린다.
+    닿는 곳: `onAgentDocument` 처리, 토스트.
+    완료 조건: `set_dag` 뒤 토스트의 되돌리기로 직전 화면이 돌아온다.
+  title: 에이전트 변경 알림
+  x: 640.0
+  "y": 390.0
+- done: true
+  id: readme
+  kind: task
+  prompt: |-
+    공개 저장소인데 README가 없다. 실행 방법, 조작법(선택·화면 이동·메뉴), MCP 연결 명령, 문서 형식 예시를 적는다. 다이어그램은 Mermaid로 그린다.
+    완료 조건: 처음 보는 사람이 README만으로 앱을 띄우고 에이전트를 연결한다.
+  title: README 작성
+  x: 960.0
+  "y": 0.0
+- done: true
+  id: agent-skill
+  kind: task
+  prompt: |-
+    `skills/dag-editor/SKILL.md`: 언제 `get_dag`를 먼저 읽는지, 노드·분기·반복·컨텍스트를 어떻게 쓰는지, 배치 규칙. `sidecar-review`의 스킬 문서 구성을 따른다.
+    완료 조건: 스킬만 읽은 에이전트가 올바른 DAG를 한 번에 올린다.
+  title: 에이전트용 스킬 문서
+  x: 960.0
+  "y": 390.0
+- done: true
+  id: condition-exits
+  kind: task
+  prompt: |-
+    조건의 `참` 출구가 마름모 오른쪽에 고정이라, 스택으로 정리해도 주된 흐름(`참`)이 옆으로 나간다. 스택 안에서는 `참`을 아래로, `거짓`을 옆으로 그린다.
+    닿는 곳: `condition-node.tsx`의 손잡이, `bend-edge.tsx`, `stackVertically`.
+    완료 조건: SDD 템플릿을 스택으로 정리하면 `참` 흐름이 한 열로 내려간다.
+  title: 세로 배치에서 조건 출구 방향
+  x: 1280.0
+  "y": 0.0
+- done: true
+  id: back-route
+  kind: task
+  prompt: |-
+    오른쪽 출구에서 뒤쪽 노드로 가는 직각 선이 노드를 가로지른다. 아래로 나가는 선에 쓰는 우회 경로를 이 경우에도 적용한다.
+    닿는 곳: `stepRoute`와 그 테스트.
+    완료 조건: 모든 방향 조합에서 경로가 양끝 노드를 가로지르지 않는다.
+  title: 뒤쪽으로 가는 직각 선 우회
+  x: 1280.0
+  "y": 130.0
+- done: true
+  id: ci-lint
+  kind: task
+  prompt: |-
+    CI는 타입 검사·테스트·빌드만 돈다. 참고 저장소처럼 `cargo fmt --check`와 `cargo clippy -D warnings`를 넣는다. 지금 코드에서 나오는 경고부터 고친다.
+    완료 조건: 경고 0건으로 CI 통과.
+  title: CI에 fmt·clippy 추가
+  x: 1600.0
+  "y": 0.0
+- done: true
+  id: window-e2e
+  kind: task
+  prompt: |-
+    지금까지 화면 확인은 브라우저에서 이벤트를 흉내 낸 것뿐이다. 실제 창에서 저장·열기(YAML), 우클릭 메뉴, 드래그 선택을 한 번씩 도는 테스트를 만든다.
+    완료 조건: 저장한 파일을 다시 열어 같은 DAG가 나오는 것을 창에서 확인한다.
+
+    결과: MCP로 창이 살아 있는지 확인하는 스모크 테스트는 만들어 CI에 넣었다. 저장·열기 대화상자, 우클릭 메뉴, 드래그 선택을 창에서 직접 누르는 자동화는 macOS WKWebView가 WebDriver를 지원하지 않아 하지 못했다.
+  title: Tauri 창 스모크 테스트
+  x: 1600.0
+  "y": 130.0
+- done: true
+  id: release
+  kind: task
+  prompt: |-
+    임시로 복사해 둔 mindmap 아이콘을 바꾸고, 참고 저장소의 CALVER 규칙(`YYYY.M.PATCH`)으로 첫 릴리스 빌드를 만든다. 버전은 빌드 때만 덮어쓰고 `package.json`·`tauri.conf.json`은 바꾸지 않는다.
+    완료 조건: 위 작업이 모두 머지된 `main`에서 만든 번들이 실행된다.
+
+    결과: `PromptDAG.app`과 `PromptDAG_2026.11.1_aarch64.dmg`를 로컬에서 만들고 앱이 실행되는 것을 확인했다. GitHub 릴리스로 공개하지는 않았다.
+  title: 아이콘 교체와 첫 릴리스
+  x: 1280.0
+  "y": 390.0
+- id: run-status
+  kind: task
+  prompt: |-
+    에이전트가 실행 중인 단계의 상태를 알릴 수 있게 한다. 사용자가 손으로 켜는 완료 표시(`done`)와 겹치지 않게, 완료는 그 값을 쓰고 여기서는 진행 중·실패 같은 실행 중 상태만 더한다. MCP에 `set_status(node, pending | running | done | failed, note?)`를 추가한다.
+    상태는 문서가 아니다: `.dag.yaml`에는 계획만 두고, 상태는 실행(run)마다 메모리에 따로 둔다. `set_dag`로 구조가 바뀌면 사라진 노드의 상태는 버린다.
+    닿는 곳: `LiveDag`, `mcp_http.rs`, 웹뷰 알림 이벤트.
+    완료 조건: 상태를 올린 뒤 저장한 파일에 상태가 들어 있지 않다.
+  title: 진행 상태 모델과 MCP 도구
+  x: 1920.0
+  "y": 390.0
+- id: run-view
+  kind: task
+  prompt: |-
+    캔버스에 실행 보기 모드를 둔다. 노드를 상태별 색과 아이콘으로 표시하고(대기, 진행 중, 완료, 실패), 조건은 어느 분기를 탔는지, 반복 분기는 몇 번째인지 보인다. 이 모드에서는 구조 편집을 잠가 상태가 갈 곳을 잃지 않게 한다. 편집 모드로 돌아가면 표시만 꺼지고 상태는 남는다.
+    닿는 곳: 노드 컴포넌트, 도구 모음 토글, `use-editor.ts`.
+    완료 조건: 에이전트가 단계를 진행하는 동안 화면의 색이 따라 바뀌고, 실패한 단계에서 사유를 볼 수 있다.
+  title: 실행 보기 모드
+  x: 1920.0
+  "y": 520.0
+- id: mcp-modern
+  kind: task
+  prompt: |-
+    최신 MCP 리비전을 함께 지원한다(이전 방식의 `initialize`는 유지): `server/discover` 추가, 요청별 `_meta` 버전과 헤더(`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) 검증, 결과의 `resultType`·`ttlMs`·`cacheScope`, 미지원 메서드에 HTTP 404.
+    완료 조건: 최신 리비전 클라이언트와 이전 방식 클라이언트가 모두 붙는다.
+  title: MCP 2026-07-28 대응
+  x: 640.0
+  "y": 520.0
+- id: codex-plugin
+  kind: task
+  prompt: |-
+    Codex에서 실제로 연결해 본다: `~/.codex/config.toml`의 `mcp_servers`로 붙는지, 서버 `instructions`가 전달되는지. 되면 `.agents/plugins/marketplace.json`과 `plugins/codex`를 추가해 한 번에 설치되게 한다.
+    완료 조건: Codex에서 `get_dag`가 호출되고 설치 명령이 README에 있다.
+  title: Codex 플러그인과 연결 확인
+  x: 960.0
+  "y": 650.0
+- done: true
+  id: yaml-keys
+  kind: task
+  prompt: |-
+    분기 값 `yes`/`no`는 고쳤지만 좌표 키 `y`가 같은 문제를 갖고 있다. PyYAML 같은 YAML 1.1 도구는 `y: 28`의 키를 불리언 `true`로 읽는다. 저장할 때 `"y"`로 따옴표를 치거나, 버전 3에서 키 이름을 바꾼다(예: `left`/`top`). 어느 쪽이든 기존 파일은 그대로 열려야 한다.
+    닿는 곳: `document_data.rs`의 직렬화, 템플릿 파일, README 예시.
+    완료 조건: 앱이 저장한 파일을 PyYAML로 읽어 좌표가 숫자 키-값으로 나온다.
+
+    결과: 저장할 때 `"y"`로 따옴표를 치게 했다. 다만 전제가 틀렸다. PyYAML은 따옴표 없는 `y`도 문자열 키로 읽는다(YAML 1.1 명세만 불리언으로 정의). 그래서 완료 조건은 고치기 전에도 충족돼 있었고, 이 변경은 명세를 그대로 따르는 도구에 대한 방어다.
+  title: 좌표 키 `y`의 YAML 1.1 문제
+  x: 0.0
+  "y": 390.0
+- id: skill-trial
+  kind: task
+  prompt: |-
+    스킬 문서의 완료 조건을 확인하지 못했다. 이 저장소를 모르는 새 에이전트에 지침(`get_instructions`)만 주고 '로그인 기능 계획을 DAG로 올려 줘' 같은 요청을 시킨다. 한 번에 유효한 DAG가 올라가는지, 배치와 분기·반복을 지침대로 쓰는지 본다. 막힌 지점은 지침을 고친다.
+    완료 조건: 세 가지 요청 중 세 번 모두 첫 시도에 `isError` 없이 올라간다.
+  title: '스킬 검증: 새 에이전트로 시험'
+  x: 960.0
+  "y": 520.0
+- id: click-e2e
+  kind: task
+  prompt: |-
+    스모크 테스트는 MCP로 창이 살아 있는지만 본다. 저장·열기 대화상자, 우클릭 메뉴, 드래그 선택은 자동화돼 있지 않다. macOS WKWebView는 WebDriver가 없으므로 CI에 Linux 작업을 추가해 `tauri-driver`로 돌린다. 대화상자는 테스트용 경로 주입(환경변수)으로 우회한다.
+    완료 조건: 저장한 파일을 다시 열어 같은 DAG가 나오는 것을 창에서 확인한다(13번의 원래 조건).
+  title: 창을 직접 누르는 테스트
+  x: 1600.0
+  "y": 260.0
+- id: publish
+  kind: task
+  prompt: |-
+    `2026.11.1` 번들은 로컬에만 있다. 공개하려면 macOS 서명과 공증이 필요하다(서명하지 않은 앱은 받는 쪽에서 실행이 막힌다). 참고 저장소의 릴리스 워크플로처럼 태그에서 번들을 만들어 GitHub 릴리스에 올린다. 공개 범위는 사용자가 정한다.
+    완료 조건: 릴리스 페이지에서 받은 DMG가 다른 맥에서 경고 없이 열린다.
+  title: 릴리스 공개
+  x: 1280.0
+  "y": 650.0
+- done: true
+  id: done-flag
+  kind: task
+  prompt: |-
+    작업 노드를 완료로 표시할 수 있게 한다. 지금은 제목에 '(완료)'를 붙이고 색을 칠해 흉내 내고 있다.
+    - 노드에 `done` 값을 두고 문서에 저장한다(생략하면 미완료).
+    - 인스펙터의 체크박스와 노드 우클릭 메뉴에서 켜고 끈다. 여러 노드를 선택했으면 함께 바뀐다.
+    - 완료 노드는 체크 아이콘과 흐린 제목으로 구분한다.
+    - MCP `update_node`로도 바꿀 수 있어 에이전트가 끝낸 단계를 표시한다.
+    - 실행 프롬프트에서는 완료 단계에 '(완료)'를 붙이고 '이미 끝났으니 건너뛴다'고 적는다.
+    닿는 곳: `document.ts`의 `Step`과 합성, 노드 컴포넌트, 인스펙터, Rust `Node`·DTO, MCP 스키마, 스킬 문서.
+    완료 조건: 완료로 표시한 노드가 저장 후 다시 열어도 완료이고, 프롬프트에 건너뛸 단계로 나온다.
+  title: 작업 노드에 완료 표시
+  x: 2240.0
+  "y": 260.0
+- done: true
+  id: done-visibility
+  kind: task
+  prompt: |-
+    완료로 설정된 작업 노드와 거기 연결된 선을 어떻게 보일지 고르는 옵션을 도구 모음에 둔다: 보이기(기본), 반투명하게 보기, 숨기기.
+    - 반투명: 완료 노드와 양 끝이 모두 완료인 선을 흐리게 그린다.
+    - 숨기기: 완료 노드와 거기 닿는 선을 캔버스에서 뺀다. 숨겨도 문서, 실행 프롬프트, MCP 상태에는 그대로 남는다.
+    - 화면 설정이라 문서에 저장하지 않는다(서브 DAG 펼쳐 보기와 같은 방식).
+    - 숨긴 상태에서 남은 노드의 선이 끊겨 보이지 않도록, 숨겨진 노드로 가던 선은 흐린 꼬리로 남길지 정한다.
+    닿는 곳: 도구 모음, `use-editor.ts`(캔버스에 넘기는 노드·선 거르기), 노드와 선의 스타일.
+    완료 조건: 세 옵션을 오가도 저장한 파일과 프롬프트가 같다.
+  title: 완료 작업 보기 옵션
+  x: 2240.0
+  "y": 390.0
+- done: true
+  id: node-ids
+  kind: task
+  prompt: |-
+    작업 노드마다 사람이 읽고 부를 수 있는 고유 ID를 준다. 지금도 내부 `id`는 있지만 화면에서 만든 노드는 UUID라 읽을 수 없고, 프롬프트의 단계 번호는 선을 바꾸면 달라진다.
+    - 새 노드에 짧은 ID를 자동으로 매긴다(예: `T-1`, `T-2`). 지워진 번호는 다시 쓰지 않아, 한 번 정해진 ID는 그 작업을 계속 가리킨다.
+    - 노드 모서리와 인스펙터에 ID를 보이고, 인스펙터에서 복사할 수 있게 한다. 사용자가 직접 바꿀 수도 있되 중복은 막는다.
+    - 실행 프롬프트의 단계 제목에 ID를 함께 적는다(`## 3. [T-7] 구현`). 번호는 순서, ID는 이름이다.
+    - MCP 도구가 받는 `id`가 이 ID다. 에이전트가 진행 상황을 보고하거나 완료로 표시할 때 이 값으로 가리킨다.
+    - 기존 문서의 UUID나 템플릿의 `analyze` 같은 ID는 그대로 유효하다.
+    닿는 곳: `use-editor.ts`의 노드 추가, 노드 컴포넌트, 인스펙터, `composeSteps`, 스킬 문서.
+    완료 조건: 노드를 옮기거나 선을 바꿔도 ID가 그대로이고, 프롬프트의 ID로 `update_node`를 부를 수 있다.
+  title: 작업 노드에 고유 ID 제공
+  x: 2240.0
+  "y": 130.0
+- done: true
+  id: hover
+  kind: task
+  prompt: 선에 마우스를 올리면 그 선을, 노드에 올리면 그 노드와 연결된 선, 한 칸 떨어진 노드를 굵게 그린다. 겹쳐 있는 선과 노드의 연결 관계를 식별하기 쉽게 한다.
+  title: hover 강조
+  x: 1280.0
+  "y": 260.0
+- id: windows
+  kind: task
+  prompt: |-
+    여러 에이전트가 동시에 쓸 수 있도록 창을 여러 개 띄운다. 지금은 창이 하나이고 MCP 상태(`LiveDag`)도 하나라, 두 에이전트가 붙으면 서로의 계획을 덮어쓴다.
+    - 창마다 고유 ID(예: `w-1`, `w-2`)를 주고, 창 하나가 문서 하나와 실행 취소 기록 하나를 가진다. ID는 창 제목과 머리글에 보인다.
+    - 메뉴와 단축키(Cmd+N)로 새 창을 연다. 열려 있는 창의 ID는 다시 쓰지 않는다.
+    - Rust의 `LiveDag`를 창 ID로 나눈다. 웹뷰 이벤트는 그 창에만 보낸다(`emit_to`).
+    닿는 곳: `main.rs`(창 생성, 메뉴), `application`의 `LiveDag`, `inbound`의 Tauri 커맨드(호출한 창 식별), `infrastructure`의 알림.
+    완료 조건: 두 창에서 따로 편집해도 서로의 화면과 실행 취소 기록에 영향이 없다.
+  title: '멀티 윈도우: 창마다 고유 ID와 문서'
+  x: 2560.0
+  "y": 390.0
+- id: windows-mcp
+  kind: task
+  prompt: |-
+    MCP 도구가 어느 창을 다룰지 고른다.
+    - `list_windows`: 열린 창의 ID, 제목, 문서 경로, 노드 수.
+    - `open_window`: 새 창을 열고 그 ID를 돌려준다. 에이전트는 자기 창을 열어 그 ID만 쓴다.
+    - 나머지 도구는 `window` 인자를 받는다. 창이 하나뿐이면 생략할 수 있고, 둘 이상인데 생략하면 오류로 창 목록을 알려 준다(잘못된 창을 조용히 덮어쓰지 않는다).
+    - 스킬 문서와 서버 `instructions`에 '먼저 자기 창을 정하라'를 적는다.
+    닿는 곳: `mcp_http.rs`, 스킬 문서, 스모크 테스트.
+    완료 조건: 두 에이전트가 각자의 창 ID로 동시에 `set_dag`를 해도 서로의 창이 바뀌지 않는다.
+  title: MCP에서 창 지정
+  x: 2560.0
+  "y": 520.0
+version: 2

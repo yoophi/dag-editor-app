@@ -99,6 +99,20 @@ mod tests {
     }
 
     #[test]
+    fn the_plan_kept_in_the_repository_opens() {
+        // written by tools rather than the app's own save, so it is checked here against the app's parser and rules
+        let plan = parse(
+            include_str!("../../../../../plans/improvement-plan.dag.yaml"),
+            "",
+        )
+        .unwrap();
+        assert_eq!(plan.name, "PromptDAG 개선 계획");
+        assert!(
+            plan.document.nodes.iter().any(|node| node.done) && !plan.document.blocks.is_empty()
+        );
+    }
+
+    #[test]
     fn the_users_folder_adds_templates_and_skips_what_is_not_a_dag() {
         let folder = tempfile::tempdir().unwrap();
         let write =
