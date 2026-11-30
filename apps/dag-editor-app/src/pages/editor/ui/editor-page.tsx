@@ -52,8 +52,16 @@ export function EditorPage() {
   const fileName = editor.path?.split(/[/\\]/).pop();
 
   function onKeyboard(event: KeyboardEvent) {
-    if (event.isComposing || editor.pending || !(event.metaKey || event.ctrlKey)) return;
+    if (event.isComposing || editor.pending) return;
+    if (event.key === "Escape") {
+      setMenu(null);
+      editor.selectAll(false);
+    }
+    if (!(event.metaKey || event.ctrlKey)) return;
+    // in a text field Cmd+A keeps meaning "select the text"
+    const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, select") !== null;
     switch (event.key.toLowerCase()) {
+      case "a": if (!typing) { event.preventDefault(); editor.selectAll(true); } break;
       case "o": event.preventDefault(); editor.open(); break;
       case "s": event.preventDefault(); editor.save(); break;
     }
