@@ -165,6 +165,16 @@ export function EditorPage() {
             {editor.selected ? (
               <>
                 <label>
+                  유형
+                  <select
+                    value={editor.selected.type === "condition" ? "condition" : "task"}
+                    onChange={(event) => editor.setKind(event.target.value as "task" | "condition")}
+                  >
+                    <option value="task">작업</option>
+                    <option value="condition">조건</option>
+                  </select>
+                </label>
+                <label>
                   제목
                   <input
                     value={editor.selected.data.label}
