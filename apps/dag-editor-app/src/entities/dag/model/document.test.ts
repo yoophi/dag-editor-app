@@ -36,7 +36,10 @@ test("composePrompt spells out condition branches", () => {
 
 test("a back edge loops without breaking the order", () => {
   const prompt = composePrompt(templates["구현-검증 반복 (루프)"]);
-  expect(prompt).toContain("- 참이면 5번 작업으로 진행\n- 거짓이면 2번 작업으로 돌아가 그 뒤 단계를 다시 수행");
+  expect(prompt).toContain("- 참이면 5번 작업으로 진행\n- 거짓이면 2번 작업으로 돌아가 그 뒤 단계를 다시 수행 (최대 3회. 넘으면 반복을 멈추고 남은 문제를 보고)");
+  // the cap lives on the line now, not in the condition's wording
+  expect(prompt).not.toContain("3회 반복해도");
+  expect(fromDag(templates["구현-검증 반복 (루프)"]).edges.map((edge) => edge.label).filter(Boolean)).toEqual(["참", "거짓 · 반복 최대 3회"]);
   expect(prompt).toContain("## 2. 구현·수정\n\n선행 작업: 1\n\n");
 });
 

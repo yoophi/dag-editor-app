@@ -82,6 +82,7 @@ fn tools() -> Value {
                                 "target": { "type": "string" },
                                 "branch": { "enum": ["then", "else"], "description": "The condition's exit: `then` when it holds, `else` when it does not. Required when source is a condition, forbidden otherwise." },
                                 "back": { "type": "boolean", "description": "True for a condition branch that loops back to an earlier node." },
+                                "maxLoops": { "type": "integer", "description": "back only: how often the loop may be taken (1 to 100) before the agent must stop and report. Prefer this to saying so in the prompt." },
                                 "shape": { "enum": ["curve", "straight", "step"], "description": "How the line is drawn; `step` turns at right angles. Defaults to curve." },
                                 "bend": {
                                     "type": "object",

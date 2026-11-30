@@ -6,7 +6,7 @@ type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
 export type EdgeShape = "straight" | "step";
-export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape }, "bend">;
+export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape; maxLoops?: number }, "bend">;
 
 /** The two exits of a condition. (Version 1 called them yes and no, which YAML 1.1 tools read as booleans.) */
 export type Branch = "then" | "else";
@@ -18,8 +18,11 @@ export type Kind = "task" | "condition" | "subdag" | "context";
  * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
  */
 type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string };
-/** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
-type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape };
+/**
+ * `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it.
+ * `maxLoops` caps how often that loop may be taken before the agent must stop and report.
+ */
+type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape; maxLoops?: number };
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
 /** A `locked` block holds the nodes on it: they move with it and cannot be picked one by one. */
 type Block = { id: string; title: string; color: string; x: number; y: number; width: number; height: number; locked?: boolean };
@@ -47,7 +50,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
       dag: node.data.dag, color: node.data.color, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
-      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape,
+      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape, maxLoops: data?.maxLoops,
     })),
   };
 }
@@ -87,9 +90,9 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       ...(locked.some((block) => holds(block, node)) && { selectable: false, draggable: false, className: "locked-member" }),
     }))],
     // React Flow's own `animated` (dashed) flag is what carries `back` on the canvas
-    edges: dag.edges.map(({ source, target, branch, back, bend, shape }) => ({
-      id: `${source}->${target}`, type: "bend", data: { bend, shape }, source, target, sourceHandle: branch, animated: back,
-      label: branch && branchLabels[branch] + (back ? " · 반복" : ""),
+    edges: dag.edges.map(({ source, target, branch, back, bend, shape, maxLoops }) => ({
+      id: `${source}->${target}`, type: "bend", data: { bend, shape, maxLoops }, source, target, sourceHandle: branch, animated: back,
+      label: branch && branchLabels[branch] + (back ? " · 반복" : "") + (back && maxLoops ? ` 최대 ${maxLoops}회` : ""),
     })),
   };
 }
@@ -230,8 +233,9 @@ function composeSteps(whole: Dag, prefix: string, depth: number, seen: Seen): st
     const branches = dag.edges
       .filter((edge) => edge.source === node.id && edge.branch)
       .sort((a, b) => b.branch!.localeCompare(a.branch!) || position.get(a.target)! - position.get(b.target)!)
-      .map(({ target, branch, back }) =>
-        `- ${branchLabels[branch!]}이면 ${numbers.get(target)}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}`);
+      .map(({ target, branch, back, maxLoops }) =>
+        `- ${branchLabels[branch!]}이면 ${numbers.get(target)}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}` +
+        (back && maxLoops ? ` (최대 ${maxLoops}회. 넘으면 반복을 멈추고 남은 문제를 보고)` : ""));
     const label = node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "";
     return [
       `${"#".repeat(Math.min(6, depth + 2))} ${numbers.get(node.id)}. ${label}${node.title}`,
@@ -434,7 +438,7 @@ export const templates: Record<string, Dag> = {
       { id: "plan", title: "변경 계획", prompt: "요청을 읽고 바꿀 파일과 검증 방법을 정한다.", x: 0, y: 28 },
       { id: "implement", title: "구현·수정", prompt: "계획대로 구현한다. 되돌아온 경우에는 직전 실패의 원인만 고친다.", x: 240, y: 28 },
       { id: "run", title: "테스트 실행", prompt: "타입 검사와 테스트를 실행하고 실패 내용을 기록한다.", x: 480, y: 28 },
-      { id: "passed", kind: "condition", title: "모두 통과?", prompt: "실패가 하나도 없는지 판단한다. 3회 반복해도 통과하지 못하면 반복을 멈추고 남은 실패를 보고한다.", x: 720, y: 0 },
+      { id: "passed", kind: "condition", title: "모두 통과?", prompt: "실패가 하나도 없는지 판단한다.", x: 720, y: 0 },
       { id: "report", title: "결과 보고", prompt: "바꾼 것과 검증 결과, 반복 횟수를 보고한다.", x: 980, y: 28 },
     ],
     edges: [
@@ -442,7 +446,7 @@ export const templates: Record<string, Dag> = {
       { source: "implement", target: "run" },
       { source: "run", target: "passed" },
       { source: "passed", target: "report", branch: "then" },
-      { source: "passed", target: "implement", branch: "else", back: true },
+      { source: "passed", target: "implement", branch: "else", back: true, maxLoops: 3 },
     ],
   },
   "병렬 조사 후 종합 (팬아웃)": {
@@ -519,7 +523,7 @@ export const templates: Record<string, Dag> = {
       { source: "implement", target: "verify" },
       { source: "verify", target: "passed" },
       { source: "passed", target: "commit", branch: "then" },
-      { source: "passed", target: "implement", branch: "else", back: true },
+      { source: "passed", target: "implement", branch: "else", back: true, maxLoops: 3 },
       { source: "commit", target: "done" },
       { source: "done", target: "finish", branch: "then" },
       { source: "done", target: "load", branch: "else", back: true },
@@ -534,7 +538,7 @@ export const templates: Record<string, Dag> = {
       { id: "ui", title: "화면 변경", prompt: "선 컴포넌트가 직각 경로를 그리게 하고, 사용자가 곡선과 직각을 바꾸는 조작을 붙인다. FSD 층(entities → features → pages)을 지키고, 마우스 없이도 쓸 수 있게 한다.", x: 720, y: 28 },
       { id: "tests", title: "테스트 갱신", prompt: "새 로직마다 작은 테스트를 하나씩 둔다: vitest에는 문서 왕복(`toDag` ↔ `fromDag`), cargo test에는 저장 왕복과 거부 사례. 변경으로 깨진 기존 테스트와 픽스처도 고친다.", x: 960, y: 28 },
       { id: "verify", title: "검증 실행", prompt: "저장소 루트에서 `pnpm check-types`, `pnpm test`(vitest와 cargo test), `pnpm build`를 실행하고 결과를 그대로 기록한다.", x: 1200, y: 28 },
-      { id: "passed", kind: "condition", title: "모두 통과?", prompt: "실패가 하나도 없는지 판단한다. 3회 반복해도 통과하지 못하면 반복을 멈추고 남은 실패를 보고한다.", x: 1440, y: 0 },
+      { id: "passed", kind: "condition", title: "모두 통과?", prompt: "실패가 하나도 없는지 판단한다.", x: 1440, y: 0 },
       { id: "run", title: "실제 앱에서 확인", prompt: "`pnpm dev`로 앱을 띄우고 화면에서 확인한다: 직각 선이 그려지는지, 끌어서 옮기기와 저장·열기가 되는지. MCP로 `set_dag`를 보낸 뒤 `get_dag`로 읽어 왕복도 확인한다. 확인하지 못한 항목은 적어 둔다.", x: 1700, y: 28 },
       { id: "commit", title: "커밋·푸시", prompt: "규칙:\n- 작업 단위 하나에 커밋 하나. 서로 다른 작업을 한 커밋에 섞지 않는다.\n- 제목은 영어 Conventional Commits(`feat:`, `fix:`, `chore:`)로 무엇을 했는지 쓰고, 본문에 동작이나 이유를 한두 문장 적는다.\n- 검증이 통과한 상태에서만 커밋한다.\n- 빌드 산출물(`dist`, `target`, `node_modules`)과 비밀값은 넣지 않는다.\n- `git push origin main`으로 올리고, 푸시 결과를 확인한다.", x: 1940, y: 28 },
       { id: "report", title: "결과 보고", prompt: "바꾼 것, 확인한 것, 확인하지 못한 것, 남은 위험을 짧게 보고한다. 커밋 해시와 건너뛴 항목을 함께 적는다.", x: 2180, y: 28 },
@@ -547,7 +551,7 @@ export const templates: Record<string, Dag> = {
       { source: "tests", target: "verify" },
       { source: "verify", target: "passed" },
       { source: "passed", target: "run", branch: "then" },
-      { source: "passed", target: "model", branch: "else", back: true },
+      { source: "passed", target: "model", branch: "else", back: true, maxLoops: 3 },
       { source: "run", target: "commit" },
       { source: "commit", target: "report" },
     ],
@@ -559,7 +563,7 @@ export const templates: Record<string, Dag> = {
       { id: "push", title: "푸시", prompt: "작업 브랜치를 원격에 올린다. 되돌아온 경우에는 머지를 막은 원인(실패한 검사, 충돌, 리뷰 지적)만 고쳐 커밋한 뒤 다시 올린다.", x: 240, y: 28 },
       { id: "pr", title: "PR 생성", prompt: "`gh pr create`로 `main` 대상 PR을 만든다. 제목은 커밋 제목과 같은 형식으로, 본문에는 바꾼 것과 확인한 것, 확인하지 못한 것을 적는다. 이미 열린 PR이 있으면 새로 만들지 않는다.", x: 480, y: 28 },
       { id: "checks", title: "검사·리뷰 확인", prompt: "`gh pr checks --watch`로 CI가 끝나기를 기다리고, `gh pr view`로 충돌 여부와 리뷰 상태를 확인한다.", x: 720, y: 28 },
-      { id: "mergeable", kind: "condition", title: "머지해도 되는가?", prompt: "다음을 모두 만족할 때만 참이다: CI 검사가 전부 통과했다, `main`과 충돌이 없다, 변경 요청 리뷰가 남아 있지 않다, PR에 이번 작업과 무관한 변경이 섞여 있지 않다. 3회 반복해도 만족하지 못하면 반복을 멈추고 막힌 이유를 보고한다.", x: 960, y: 0 },
+      { id: "mergeable", kind: "condition", title: "머지해도 되는가?", prompt: "다음을 모두 만족할 때만 참이다: CI 검사가 전부 통과했다, `main`과 충돌이 없다, 변경 요청 리뷰가 남아 있지 않다, PR에 이번 작업과 무관한 변경이 섞여 있지 않다.", x: 960, y: 0 },
       { id: "merge", title: "머지", prompt: "`gh pr merge --squash --delete-branch`로 머지한다. 머지 커밋 제목이 Conventional Commits 형식인지 확인한다.", x: 1220, y: 28 },
       { id: "wrap", title: "정리·보고", prompt: "로컬 `main`을 최신으로 맞추고 작업 브랜치를 지운다. PR 번호와 머지 커밋, 확인하지 못한 것을 보고한다.", x: 1460, y: 28 },
     ],
@@ -569,7 +573,7 @@ export const templates: Record<string, Dag> = {
       { source: "pr", target: "checks" },
       { source: "checks", target: "mergeable" },
       { source: "mergeable", target: "merge", branch: "then" },
-      { source: "mergeable", target: "push", branch: "else", back: true, shape: "step" },
+      { source: "mergeable", target: "push", branch: "else", back: true, maxLoops: 3, shape: "step" },
       { source: "merge", target: "wrap" },
     ],
   },
@@ -585,10 +589,10 @@ export const templates: Record<string, Dag> = {
       { id: "tasks", title: "/speckit.tasks 작업 분해", prompt: "설계 산출물로 `tasks.md`를 만든다. 단계는 Setup → Foundational → 사용자 스토리별(우선순위 순) → Polish 순이다. 작업은 `- [ ] T001 [P] [US1] 설명과 파일 경로` 형식으로 쓰고, 서로 다른 파일이라 병렬로 할 수 있는 작업에만 `[P]`를 붙인다. 스토리 하나만 끝내도 따로 시험할 수 있게 나눈다.", x: 1270, y: 32 },
       { id: "analyze", title: "/speckit.analyze 일관성 분석", prompt: "`spec.md`, `plan.md`, `tasks.md`를 읽기 전용으로 교차 분석한다: 중복, 모호함, 작업이 없는 요구사항, 요구사항이 없는 작업, 용어 불일치, 헌법 위반. 발견 사항에 심각도(CRITICAL, HIGH, MEDIUM, LOW)를 매겨 보고하고, 이 단계에서는 파일을 고치지 않는다.", x: 1520, y: 32 },
       { id: "checklist", title: "/speckit.checklist 체크리스트", prompt: "`checklists/`에 요구사항 품질 체크리스트를 만든다. 구현을 시험하는 항목이 아니라 요구사항이 완전하고 명확하고 일관되게 쓰였는지를 묻는 항목이다(예: 실패 시 동작이 모든 요구사항에 정의돼 있는가).", x: 1520, y: 200 },
-      { id: "analysis-gate", kind: "condition", title: "CRITICAL 문제가 없는가?", prompt: "분석 결과에 CRITICAL이 하나도 없는지 판단한다. 3회 반복해도 남으면 반복을 멈추고 남은 문제를 보고한다.", x: 1780, y: 0 },
+      { id: "analysis-gate", kind: "condition", title: "CRITICAL 문제가 없는가?", prompt: "분석 결과에 CRITICAL이 하나도 없는지 판단한다.", x: 1780, y: 0 },
       { id: "implement", title: "/speckit.implement 구현", prompt: "체크리스트가 모두 통과됐는지 먼저 확인한다. `tasks.md`를 단계 순서대로 수행하고, `[P]` 작업은 병렬로 해도 된다. 테스트 작업이 있으면 구현보다 먼저 한다. 작업을 끝낼 때마다 `tasks.md`에 `[X]`로 표시한다. 되돌아온 경우에는 새로 추가된 작업만 수행한다.", x: 2040, y: 32 },
       { id: "converge", title: "/speckit.converge 수렴 점검", prompt: "지금 코드를 명세, 계획, 작업 목록과 대조한다. 아직 만들어지지 않았거나 명세와 다르게 만들어진 부분을 찾아 `tasks.md` 끝에 새 작업으로 덧붙인다.", x: 2290, y: 32 },
-      { id: "done-gate", kind: "condition", title: "남은 작업이 없는가?", prompt: "수렴 점검이 새 작업을 하나도 추가하지 않았고 `tasks.md`의 모든 작업이 `[X]`인지 판단한다. 3회 반복해도 남으면 반복을 멈추고 남은 작업을 보고한다.", x: 2540, y: 0 },
+      { id: "done-gate", kind: "condition", title: "남은 작업이 없는가?", prompt: "수렴 점검이 새 작업을 하나도 추가하지 않았고 `tasks.md`의 모든 작업이 `[X]`인지 판단한다.", x: 2540, y: 0 },
       { id: "report", title: "완료 보고", prompt: "사용자 스토리별로 구현한 것과 확인한 성공 기준, 확인하지 못한 것, 남은 위험을 보고한다. 필요하면 `/speckit.taskstoissues`로 남은 작업을 GitHub 이슈로 옮긴다.", x: 2800, y: 32 },
     ],
     edges: [
@@ -606,12 +610,12 @@ export const templates: Record<string, Dag> = {
       { source: "tasks", target: "checklist" },
       { source: "analyze", target: "analysis-gate" },
       { source: "analysis-gate", target: "implement", branch: "then" },
-      { source: "analysis-gate", target: "plan", branch: "else", back: true, shape: "step", bend: { x: 0, y: 150 } },
+      { source: "analysis-gate", target: "plan", branch: "else", back: true, maxLoops: 3, shape: "step", bend: { x: 0, y: 150 } },
       { source: "checklist", target: "implement" },
       { source: "implement", target: "converge" },
       { source: "converge", target: "done-gate" },
       { source: "done-gate", target: "report", branch: "then" },
-      { source: "done-gate", target: "implement", branch: "else", back: true, shape: "step" },
+      { source: "done-gate", target: "implement", branch: "else", back: true, maxLoops: 3, shape: "step" },
     ],
   },
   "빈 문서": { version: 2, nodes: [], edges: [] },

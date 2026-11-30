@@ -47,7 +47,8 @@ export function EditorPage() {
   const [subdagsExpanded, setSubdagsExpanded] = useState(false);
   // the right-click menu of a line (its shape, cutting it) or of a node (its type)
   const [menu, setMenu] = useState<{ edge?: string; node?: string; x: number; y: number } | null>(null);
-  const menuShape = editor.edges.find((edge) => edge.id === menu?.edge)?.data?.shape;
+  const menuEdge = editor.edges.find((edge) => edge.id === menu?.edge);
+  const menuShape = menuEdge?.data?.shape;
   const menuKind = editor.nodes.find((node) => node.id === menu?.node)?.type ?? "task";
   const fileName = editor.path?.split(/[/\\]/).pop();
 
@@ -248,6 +249,23 @@ export function EditorPage() {
                   <Icon size={15} /> {label}
                 </button>
               ))}
+              {menuEdge?.animated && (
+                // clicks inside the field must neither close the menu nor be swallowed by its focus guard
+                <label className="editor-menu-field" onClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
+                  최대 반복 횟수
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    placeholder="제한 없음"
+                    value={menuEdge.data?.maxLoops ?? ""}
+                    onChange={(event) => {
+                      const count = Math.min(100, Math.floor(Number(event.target.value)));
+                      editor.setMaxLoops(menuEdge.id, count >= 1 ? count : undefined);
+                    }}
+                  />
+                </label>
+              )}
               {menu.edge && (
                 <button type="button" role="menuitem" className="editor-menu-cut" onClick={() => editor.disconnect(menu.edge!)}>
                   <Unlink size={15} /> 연결 끊기

@@ -282,6 +282,12 @@ export function useEditor() {
         ? { ...edge, data: { ...edge.data, shape } }
         : edge);
     }),
+    /** Caps how often a loop-back line may be taken; no number means no cap. */
+    setMaxLoops: (id: string, maxLoops: number | undefined) => setEdges((current) => current.map((edge) => edge.id !== id ? edge : {
+      // rebuilt from the document form so the label follows the cap
+      ...fromDag({ version: 2, nodes: [], edges: [{ ...toDag([], [edge]).edges[0], maxLoops }] }).edges[0],
+      selected: edge.selected,
+    })),
     /** Cuts one connection, or every selected one when that line is part of the selection. */
     disconnect: (id: string) => {
       const withSelection = edges.find((edge) => edge.id === id)?.selected;
