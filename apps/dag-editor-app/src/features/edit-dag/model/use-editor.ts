@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  composePrompt, createsCycle, defaultBlockColor, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  collapse, composePrompt, createsCycle, defaultBlockColor, expand, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
 } from "../../../entities/dag";
 
@@ -130,6 +130,23 @@ export function useEditor() {
         if (guides.x !== undefined || guides.y !== undefined) setGuides({});
       }
       onNodesChange(changes);
+    },
+    /** Folds the selected nodes into one sub DAG node. */
+    foldSelected: () => {
+      const ids = new Set(nodes.filter((node) => node.selected && node.type !== "block").map((node) => node.id));
+      const folded = collapse(dag, ids, crypto.randomUUID());
+      if (!folded) return setError("선택한 노드 사이에 선택하지 않은 노드가 끼어 있어 묶을 수 없습니다. 그 노드도 함께 선택하세요.");
+      const next = fromDag(folded);
+      setNodes(next.nodes);
+      setEdges(next.edges);
+    },
+    /** Puts the selected sub DAG's nodes back on the canvas so they can be edited. */
+    unfoldSelected: () => {
+      const id = nodes.find((node) => node.selected && node.type === "subdag")?.id;
+      if (!id) return;
+      const next = fromDag(expand(dag, id));
+      setNodes(next.nodes);
+      setEdges(next.edges);
     },
     canAddBlock: nodes.some((node) => node.selected && node.type !== "block"),
     /** Puts a background block behind the selected nodes, sized to hold them with room for its title. */

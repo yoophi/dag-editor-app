@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
 pub struct DocumentData {
+    // left out by agents and by nested sub DAGs; the domain still rejects any other number
+    #[serde(default = "one")]
     version: u8,
     nodes: Vec<NodeData>,
     edges: Vec<EdgeData>,
@@ -27,6 +29,11 @@ struct BlockData {
 enum KindData {
     Task,
     Condition,
+    Subdag,
+}
+
+fn one() -> u8 {
+    1
 }
 
 #[derive(Deserialize, Serialize)]
@@ -54,6 +61,8 @@ struct NodeData {
     prompt: String,
     x: f64,
     y: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dag: Option<DocumentData>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -106,6 +115,7 @@ impl From<DocumentData> for Dag {
                     prompt: node.prompt,
                     x: node.x,
                     y: node.y,
+                    dag: node.dag.map(Dag::from),
                 })
                 .collect(),
             edges: data
@@ -151,6 +161,7 @@ impl From<&Dag> for DocumentData {
                     prompt: node.prompt.clone(),
                     x: node.x,
                     y: node.y,
+                    dag: node.dag.as_ref().map(DocumentData::from),
                 })
                 .collect(),
             edges: document

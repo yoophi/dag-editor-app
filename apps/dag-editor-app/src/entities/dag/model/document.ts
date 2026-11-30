@@ -1,7 +1,7 @@
 import { Position, type Edge, type Node } from "@xyflow/react";
 
 /** A step, or a background block (`type: "block"`) that only carries a label and a colour. */
-export type DagNode = Node<{ label: string; prompt: string; color?: string }>;
+export type DagNode = Node<{ label: string; prompt: string; color?: string; dag?: Dag }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
@@ -11,7 +11,8 @@ export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape }, "bend">;
 export type Branch = "yes" | "no";
 export const branchLabels: Record<Branch, string> = { yes: "참", no: "거짓" };
 
-type Step = { id: string; kind?: "task" | "condition"; title: string; prompt: string; x: number; y: number };
+/** A `subdag` step carries a nested DAG in `dag` and is drawn as one box. */
+type Step = { id: string; kind?: "task" | "condition" | "subdag"; title: string; prompt: string; x: number; y: number; dag?: Dag };
 /** `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it. */
 type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape };
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
@@ -32,7 +33,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     version: 1,
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block").map((node) => ({
-      id: node.id, kind: node.type === "condition" ? "condition" : undefined, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+      id: node.id, kind: node.type === "condition" || node.type === "subdag" ? node.type : undefined, dag: node.data.dag, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape,
@@ -52,9 +53,9 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       data: { label: block.title, prompt: "", color: block.color },
     })), ...dag.nodes.map((node): DagNode => ({
       id: node.id,
-      type: node.kind === "condition" ? "condition" : undefined,
+      type: node.kind === "condition" || node.kind === "subdag" ? node.kind : undefined,
       position: { x: node.x, y: node.y },
-      data: { label: node.title, prompt: node.prompt },
+      data: { label: node.title, prompt: node.prompt, dag: node.dag },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
     }))],
@@ -98,9 +99,13 @@ function topoSort(dag: Dag) {
   }
 }
 
-export function composePrompt(dag: Dag) {
+type Seen = { parallel: boolean; condition: boolean; back: boolean };
+
+/** The steps of one DAG as prompt sections. `prefix` numbers the steps of a sub DAG under its parent ("3." gives 3.1, 3.2). */
+function composeSteps(dag: Dag, prefix: string, depth: number, seen: Seen): string[] {
   const order = topoSort(dag);
-  const numbers = new Map(order.map((node, index) => [node.id, index + 1]));
+  const numbers = new Map(order.map((node, index) => [node.id, `${prefix}${index + 1}`]));
+  const position = new Map(order.map((node, index) => [node.id, index]));
   const forward = dag.edges.filter((edge) => !edge.back);
   // a node's stage is how many steps must finish before it; nodes in one stage never depend on each other
   // shortcut: stages miss a few independent pairs (a lone node next to a long chain), list every unreachable pair if that matters
@@ -111,43 +116,113 @@ export function composePrompt(dag: Dag) {
   // the two exits of one condition are alternatives, not parallel work
   const alternatives = (a: string, b: string) => forward.some((edge) =>
     edge.branch && edge.target === a && forward.some((other) => other.branch && other.source === edge.source && other.target === b));
-  let parallel = false;
-  const steps = order.map((node, index) => {
+  seen.condition ||= dag.nodes.some((node) => node.kind === "condition");
+  seen.back ||= dag.edges.some((edge) => edge.back);
+  return order.map((node) => {
     const together = order
       .filter((other) => other !== node && stage.get(other.id) === stage.get(node.id) && !alternatives(node.id, other.id))
       .map((other) => numbers.get(other.id)!);
-    parallel ||= together.length > 0;
+    seen.parallel ||= together.length > 0;
     const requires = dag.edges
       .filter((edge) => edge.target === node.id && !edge.back)
-      .map((edge) => ({ number: numbers.get(edge.source)!, branch: edge.branch }))
-      .sort((a, b) => a.number - b.number)
-      .map(({ number, branch }) => branch ? `${number}(${branchLabels[branch]}일 때)` : `${number}`);
+      .sort((a, b) => position.get(a.source)! - position.get(b.source)!)
+      .map(({ source, branch }) => branch ? `${numbers.get(source)}(${branchLabels[branch]}일 때)` : numbers.get(source)!);
     const branches = dag.edges
       .filter((edge) => edge.source === node.id && edge.branch)
-      .map((edge) => ({ number: numbers.get(edge.target)!, branch: edge.branch!, back: edge.back }))
-      .sort((a, b) => b.branch.localeCompare(a.branch) || a.number - b.number)
-      .map(({ number, branch, back }) =>
-        `- ${branchLabels[branch]}이면 ${number}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}`);
+      .sort((a, b) => b.branch!.localeCompare(a.branch!) || position.get(a.target)! - position.get(b.target)!)
+      .map(({ target, branch, back }) =>
+        `- ${branchLabels[branch!]}이면 ${numbers.get(target)}번 작업으로 ${back ? "돌아가 그 뒤 단계를 다시 수행" : "진행"}`);
+    const label = node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "";
     return [
-      `## ${index + 1}. ${node.kind === "condition" ? "조건: " : ""}${node.title}`,
+      `${"#".repeat(Math.min(6, depth + 2))} ${numbers.get(node.id)}. ${label}${node.title}`,
       requires.length > 0 ? `선행 작업: ${requires.join(", ")}` : "",
       together.length > 0 ? `병렬 진행 가능: ${together.join(", ")}` : "",
       node.prompt.trim(),
       branches.join("\n"),
+      // a sub DAG is one step outside and its own numbered steps inside
+      ...(node.dag ? composeSteps(node.dag, `${numbers.get(node.id)}.`, depth + 1, seen) : []),
     ].filter(Boolean).join("\n\n");
   });
+}
+
+export function composePrompt(dag: Dag) {
+  const seen: Seen = { parallel: false, condition: false, back: false };
+  const steps = composeSteps(dag, "", 0, seen);
   return [
-    parallel
+    seen.parallel
       ? "아래 작업을 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작하고, 서로 이어지지 않은 작업은 병렬로 진행합니다. 번호는 작업을 가리키는 이름일 뿐 순서가 아닙니다."
       : "아래 작업을 번호 순서대로 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작합니다.",
-    ...(dag.nodes.some((node) => node.kind === "condition")
+    ...(seen.condition
       ? ["조건 단계에서는 판단 결과에 해당하는 분기만 수행합니다. 선택되지 않은 분기에만 딸린 작업은 건너뛰고, 건너뛴 작업은 끝난 것으로 봅니다."]
       : []),
-    ...(dag.edges.some((edge) => edge.back)
-      ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."]
-      : []),
+    ...(seen.back ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."] : []),
+    ...(dag.nodes.some((node) => node.dag) ? ["묶음은 그 안의 작업(1.1, 1.2처럼 번호가 붙은 것)이 모두 끝나야 끝난 것입니다."] : []),
     ...steps,
   ].join("\n\n");
+}
+
+/** One line that tells what a sub DAG holds, for its box on the canvas. */
+export function summarize(dag: Dag) {
+  const titles = topoSort(dag).map((node) => node.title);
+  return `${titles.length}단계: ${titles.join(" → ")}`;
+}
+
+/**
+ * Folds the nodes in `ids` into one sub DAG node. Lines crossing the boundary are re-attached to the new node.
+ * Returns null when that would make a cycle, which happens when an unselected node sits between selected ones.
+ */
+export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | null {
+  const inner = dag.nodes.filter((node) => ids.has(node.id));
+  if (inner.length === 0) return null;
+  const x = Math.min(...inner.map((node) => node.x));
+  const y = Math.min(...inner.map((node) => node.y));
+  const edges: Link[] = [];
+  for (const edge of dag.edges) {
+    const [from, to] = [ids.has(edge.source), ids.has(edge.target)];
+    if (from && to) continue;
+    // a line leaving the group no longer leaves a condition, so it loses its branch and cannot loop back
+    const moved = from ? { source: id, target: edge.target, shape: edge.shape } : to ? { ...edge, target: id, bend: undefined } : edge;
+    if (!edges.some((other) => other.source === moved.source && other.target === moved.target)) edges.push(moved);
+  }
+  const folded: Dag = {
+    ...dag,
+    nodes: [...dag.nodes.filter((node) => !ids.has(node.id)), {
+      id, kind: "subdag", title: "서브 DAG", prompt: "", x, y,
+      dag: {
+        version: 1,
+        nodes: inner.map((node) => ({ ...node, x: node.x - x, y: node.y - y })),
+        edges: dag.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)),
+      },
+    }],
+    edges,
+  };
+  return topoSort(folded).length === folded.nodes.length ? folded : null;
+}
+
+/** Puts a sub DAG's nodes back on the canvas. Lines into it go to its first steps, lines out of it leave its last ones. */
+export function expand(dag: Dag, id: string): Dag {
+  const group = dag.nodes.find((node) => node.id === id);
+  if (!group?.dag) return dag;
+  const taken = new Set(dag.nodes.map((node) => node.id));
+  const rename = (inner: string) => taken.has(inner) ? `${id}/${inner}` : inner;
+  const forward = group.dag.edges.filter((edge) => !edge.back);
+  const firsts = group.dag.nodes.filter((node) => !forward.some((edge) => edge.target === node.id));
+  const lasts = group.dag.nodes.filter((node) => !forward.some((edge) => edge.source === node.id));
+  return {
+    ...dag,
+    nodes: [
+      ...dag.nodes.filter((node) => node.id !== id),
+      ...group.dag.nodes.map((node) => ({ ...node, id: rename(node.id), x: node.x + group.x, y: node.y + group.y })),
+    ],
+    edges: [
+      ...dag.edges.flatMap((edge): Link[] =>
+        edge.target === id ? firsts.map((node) => ({ ...edge, target: rename(node.id) }))
+        // a condition must name the exit its line leaves by
+        : edge.source === id ? lasts.map((node) => ({ ...edge, source: rename(node.id), branch: node.kind === "condition" ? "yes" : undefined }))
+        : [edge]),
+      ...group.dag.edges.map((edge) => ({ ...edge, source: rename(edge.source), target: rename(edge.target) })),
+    ],
+  };
 }
 
 export const templates: Record<string, Dag> = {

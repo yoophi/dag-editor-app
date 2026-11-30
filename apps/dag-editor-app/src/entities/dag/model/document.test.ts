@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { composePrompt, createsCycle, fromDag, templates, toDag, type Dag } from "./document";
+import { collapse, composePrompt, createsCycle, expand, fromDag, summarize, templates, toDag, type Dag } from "./document";
 
 const edges = [{ source: "a", target: "b" }, { source: "b", target: "c" }];
 
@@ -68,6 +68,33 @@ test("background blocks round-trip and stay out of the prompt", () => {
   expect(flow.nodes.map((node) => node.type)).toEqual(["block", undefined]);
   expect(toDag(flow.nodes, flow.edges)).toEqual(dag);
   expect(composePrompt(dag)).not.toContain("그룹");
+});
+
+test("a sub DAG folds, numbers its own steps, and unfolds onto its first and last steps", () => {
+  const step = (id: string, x: number) => ({ id, title: id, prompt: "", x, y: 10 });
+  const dag: Dag = {
+    version: 1,
+    nodes: [step("a", 0), step("b", 100), step("c", 200), step("d", 300)],
+    edges: [{ source: "a", target: "b" }, { source: "b", target: "c" }, { source: "c", target: "d" }],
+  };
+  // b sits between a and c: folding a and c alone would point the group at itself through b
+  expect(collapse(dag, new Set(["a", "c"]), "g")).toBeNull();
+
+  const folded = collapse(dag, new Set(["b", "c"]), "g")!;
+  expect(folded.nodes.map((node) => node.id)).toEqual(["a", "d", "g"]);
+  expect(folded.edges).toEqual([{ source: "a", target: "g", bend: undefined }, { source: "g", target: "d", shape: undefined }]);
+  const group = folded.nodes[2];
+  expect([group.x, group.dag!.nodes[1].x, summarize(group.dag!)]).toEqual([100, 100, "2단계: b → c"]);
+
+  const prompt = composePrompt(folded);
+  expect(prompt).toContain("## 2. 묶음: 서브 DAG\n\n선행 작업: 1\n\n### 2.1. b\n\n### 2.2. c\n\n선행 작업: 2.1");
+  expect(prompt).toContain("## 3. d\n\n선행 작업: 2");
+
+  const flow = fromDag(folded);
+  expect(toDag(flow.nodes, flow.edges)).toEqual(folded);
+  const unfolded = expand(folded, "g");
+  expect(unfolded.nodes.map((node) => [node.id, node.x])).toEqual([["a", 0], ["d", 300], ["b", 100], ["c", 200]]);
+  expect(unfolded.edges.map((edge) => `${edge.source}>${edge.target}`).sort()).toEqual(["a>b", "b>c", "c>d"]);
 });
 
 test("templates are acyclic and survive the React Flow round trip", () => {

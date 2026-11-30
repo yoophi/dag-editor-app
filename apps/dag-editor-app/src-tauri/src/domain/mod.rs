@@ -6,6 +6,7 @@ const MAX_EDGES: usize = 5000;
 const MAX_TITLE_LENGTH: usize = 160;
 const MAX_PROMPT_LENGTH: usize = 20_000;
 const MAX_BLOCKS: usize = 200;
+const MAX_NESTING: usize = 8;
 
 #[derive(Debug, PartialEq)]
 pub struct Dag {
@@ -32,6 +33,7 @@ pub struct Block {
 pub enum Kind {
     Task,
     Condition,
+    Subdag,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +50,8 @@ pub struct Node {
     pub prompt: String,
     pub x: f64,
     pub y: f64,
+    /// The nested DAG of a `Kind::Subdag` node, shown as one box.
+    pub dag: Option<Dag>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -76,6 +80,13 @@ impl Dag {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        self.validate_at(0)
+    }
+
+    fn validate_at(&self, depth: usize) -> Result<(), &'static str> {
+        if depth > MAX_NESTING {
+            return Err("Sub DAGs can be nested at most 8 deep.");
+        }
         if self.version != VERSION {
             return Err("Unsupported document version.");
         }
@@ -107,6 +118,11 @@ impl Dag {
             let id = node.id.as_str();
             if node.kind == Kind::Condition {
                 conditions.insert(id);
+            }
+            match (&node.dag, node.kind == Kind::Subdag) {
+                (Some(dag), true) => dag.validate_at(depth + 1)?,
+                (None, false) => {}
+                _ => return Err("A sub DAG node, and only that, carries a nested DAG."),
             }
             if id.trim().is_empty() || id.len() > 128 || indegree.insert(id, 0).is_some() {
                 return Err("The document contains an invalid or duplicate node ID.");

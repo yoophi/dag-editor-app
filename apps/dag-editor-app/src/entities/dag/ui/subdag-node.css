@@ -1,0 +1,28 @@
+.subdag-node {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 220px;
+  padding: 9px 11px;
+  border: 1.5px solid #5b6f9c;
+  border-radius: 8px;
+  color: #26324d;
+  background: #eef1f9;
+  font-size: 12px;
+  /* a second outline hints at the stack of steps folded inside */
+  box-shadow: 4px 4px 0 -1px #eef1f9, 4px 4px 0 0 #5b6f9c;
+}
+.subdag-node[data-selected="true"] { border-width: 2.5px; }
+.subdag-node svg { flex: none; margin-top: 1px; color: #5b6f9c; }
+.subdag-node div { min-width: 0; }
+.subdag-node strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subdag-node p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: #56607a;
+  font-size: 11px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
