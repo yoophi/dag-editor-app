@@ -9,6 +9,7 @@ from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver import ActionChains
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.options import ArgOptions
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
@@ -22,6 +23,10 @@ def exercise_window(driver, path):
     def by_text(tag, text):
         return driver.find_element(By.XPATH, f"//{tag}[normalize-space(.)='{text}']")
 
+    def selection():
+        return {node.get_attribute("data-id")
+                for node in driver.find_elements(By.CSS_SELECTOR, nodes + ".selected")}
+
     def canvas():
         return driver.execute_script("""
             return {
@@ -34,10 +39,6 @@ def exercise_window(driver, path):
 
     first = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, analyze))
     wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, ".react-flow__edge")) == 6)
-    ActionChains(driver).context_click(first).perform()
-    wait.until(lambda d: by_text("button[@role='menuitemradio']", "완료")).click()
-    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, analyze + ' [data-status="done"]'))
-
     # Start on empty canvas and drag over just the first two adjacent steps.
     left, top, right, bottom = driver.execute_script("""
         const a = arguments[0].getBoundingClientRect(), b = arguments[1].getBoundingClientRect();
@@ -56,12 +57,17 @@ def exercise_window(driver, path):
     pointer.perform()
     pointer.w3c_actions.pointer_action.move_to_location(right, bottom)
     pointer.perform()
-    wait.until(lambda d: {n.get_attribute("data-id") for n in
-                          d.find_elements(By.CSS_SELECTOR, nodes + ".selected")} == {"analyze", "design"},
-               f"Drag from {(left, top)} to {(right, bottom)}; canvas after pointer move: {canvas()}")
+    wait.until(lambda _: selection() == {"analyze", "design"})
     pointer.w3c_actions.pointer_action.pointer_up()
     pointer.perform()
-    assert {n.get_attribute("data-id") for n in driver.find_elements(By.CSS_SELECTOR, nodes + ".selected")} == {"analyze", "design"}
+    assert selection() == {"analyze", "design"}
+    # Clear the group before opening one node's menu.
+    ActionChains(driver).send_keys(Keys.ESCAPE).perform()
+    wait.until(lambda d: not d.find_elements(By.CSS_SELECTOR, nodes + ".selected"))
+    ActionChains(driver).context_click(first).perform()
+    wait.until(lambda d: by_text("button[@role='menuitemradio']", "완료")).click()
+    wait.until(lambda d: d.find_element(By.CSS_SELECTOR, analyze + ' [data-status="done"]'))
+
     before = canvas()
     assert len(before["nodes"]) == 6 and len(set(before["edges"])) == 6
 
