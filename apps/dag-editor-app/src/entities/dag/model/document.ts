@@ -84,7 +84,22 @@ function topoSort(dag: Dag) {
 export function composePrompt(dag: Dag) {
   const order = topoSort(dag);
   const numbers = new Map(order.map((node, index) => [node.id, index + 1]));
+  const forward = dag.edges.filter((edge) => !edge.back);
+  // a node's stage is how many steps must finish before it; nodes in one stage never depend on each other
+  // shortcut: stages miss a few independent pairs (a lone node next to a long chain), list every unreachable pair if that matters
+  const stage = new Map<string, number>();
+  for (const node of order) {
+    stage.set(node.id, Math.max(0, ...forward.filter((edge) => edge.target === node.id).map((edge) => stage.get(edge.source)! + 1)));
+  }
+  // the two exits of one condition are alternatives, not parallel work
+  const alternatives = (a: string, b: string) => forward.some((edge) =>
+    edge.branch && edge.target === a && forward.some((other) => other.branch && other.source === edge.source && other.target === b));
+  let parallel = false;
   const steps = order.map((node, index) => {
+    const together = order
+      .filter((other) => other !== node && stage.get(other.id) === stage.get(node.id) && !alternatives(node.id, other.id))
+      .map((other) => numbers.get(other.id)!);
+    parallel ||= together.length > 0;
     const requires = dag.edges
       .filter((edge) => edge.target === node.id && !edge.back)
       .map((edge) => ({ number: numbers.get(edge.source)!, branch: edge.branch }))
@@ -99,12 +114,15 @@ export function composePrompt(dag: Dag) {
     return [
       `## ${index + 1}. ${node.kind === "condition" ? "조건: " : ""}${node.title}`,
       requires.length > 0 ? `선행 작업: ${requires.join(", ")}` : "",
+      together.length > 0 ? `병렬 진행 가능: ${together.join(", ")}` : "",
       node.prompt.trim(),
       branches.join("\n"),
     ].filter(Boolean).join("\n\n");
   });
   return [
-    "아래 작업을 번호 순서대로 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작합니다.",
+    parallel
+      ? "아래 작업을 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작하고, 서로 이어지지 않은 작업은 병렬로 진행합니다. 번호는 작업을 가리키는 이름일 뿐 순서가 아닙니다."
+      : "아래 작업을 번호 순서대로 수행하세요. 각 작업은 선행 작업이 모두 끝난 뒤에 시작합니다.",
     ...(dag.nodes.some((node) => node.kind === "condition")
       ? ["조건 단계에서는 판단 결과에 해당하는 분기만 수행합니다. 선택되지 않은 분기에만 딸린 작업은 건너뛰고, 건너뛴 작업은 끝난 것으로 봅니다."]
       : []),

@@ -40,6 +40,23 @@ test("a back edge loops without breaking the order", () => {
   expect(prompt).toContain("## 2. 구현·수정\n\n선행 작업: 1\n\n");
 });
 
+test("unconnected steps are offered as parallel work, a condition's two exits are not", () => {
+  const step = (id: string, kind?: "condition") => ({ id, kind, title: id, prompt: "", x: 0, y: 0 });
+  const cut = composePrompt({ version: 1, nodes: [step("a"), step("b"), step("c")], edges: [{ source: "a", target: "c" }] });
+  expect(cut).toContain("병렬로 진행합니다");
+  expect(cut).toContain("## 1. a\n\n병렬 진행 가능: 2");
+  expect(cut).toContain("## 3. c\n\n선행 작업: 1");
+  expect(cut).not.toContain("병렬 진행 가능: 3");
+
+  const branched = composePrompt({
+    version: 1,
+    nodes: [step("ok?", "condition"), step("yes"), step("no")],
+    edges: [{ source: "ok?", target: "yes", branch: "yes" }, { source: "ok?", target: "no", branch: "no" }],
+  });
+  expect(branched).toContain("번호 순서대로");
+  expect(branched).not.toContain("병렬 진행 가능");
+});
+
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);
