@@ -55,7 +55,8 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor-side h2 { display: flex; justify-content: space-between; align-items: center; margin: 0; font-size: 13px; }
 .editor-side p { margin: 0; color: #636958; }
 .editor-side label { display: flex; flex-direction: column; gap: 4px; color: #636958; font-weight: 600; }
-.editor-side input, .editor-side textarea {
+.editor .editor-side select { height: auto; }
+.editor-side input, .editor-side select, .editor-side textarea {
   padding: 7px 9px;
   border: 1px solid #dcd8ca;
   border-radius: 6px;

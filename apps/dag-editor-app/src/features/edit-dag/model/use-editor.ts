@@ -131,6 +131,21 @@ export function useEditor() {
       }
       onNodesChange(changes);
     },
+    /** Turns the selected node into a task or a condition, fixing the lines that leave it to suit. */
+    setKind: (kind: "task" | "condition") => {
+      const id = nodes.find((node) => node.selected)?.id;
+      setNodes((current) => current.map((node) => node.id === id
+        ? { ...node, type: kind === "condition" ? "condition" : undefined }
+        : node));
+      setEdges((current) => current
+        // only a condition can loop back, so a task drops those lines; a new condition sends its lines out of 참
+        .filter((edge) => edge.source !== id || kind === "condition" || !edge.animated)
+        .map((edge) => edge.source !== id ? edge : fromDag({
+          version: 1,
+          nodes: [],
+          edges: [{ ...toDag([], [edge]).edges[0], branch: kind === "condition" ? (edge.sourceHandle as Branch | null) ?? "yes" : undefined }],
+        }).edges[0]));
+    },
     /** Reshapes one line, or the whole selection when that line is part of it. */
     setEdgeShape: (id: string, shape: EdgeShape | undefined) => setEdges((current) => {
       const withSelection = current.find((edge) => edge.id === id)?.selected;
