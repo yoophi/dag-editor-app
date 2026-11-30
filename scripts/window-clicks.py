@@ -41,16 +41,27 @@ def exercise_window(driver, path):
     # Start on empty canvas and drag over just the first two adjacent steps.
     left, top, right, bottom = driver.execute_script("""
         const a = arguments[0].getBoundingClientRect(), b = arguments[1].getBoundingClientRect();
-        return [a.left - 7, a.top - 7, b.right + 7, b.bottom + 7].map(Math.round);
+        const start = [Math.round(a.left - 18), Math.round(a.top - 24)];
+        const target = document.elementFromPoint(...start);
+        if (!target?.classList.contains('react-flow__pane'))
+            throw new Error('Drag start is obscured by ' + target?.outerHTML.slice(0, 240));
+        return [...start, Math.round(b.left + b.width / 2), Math.round(b.top + b.height / 2)];
     """, first, driver.find_element(By.CSS_SELECTOR, design))
     pointer = ActionChains(driver)
     pointer.w3c_actions.pointer_action.move_to_location(left, top)
     pointer.w3c_actions.pointer_action.pointer_down()
+    pointer.perform()
+    # Send distinct moves so WebKit delivers a drag between pressing and releasing.
+    pointer.w3c_actions.pointer_action.move_to_location(left + 10, top + 10)
+    pointer.perform()
     pointer.w3c_actions.pointer_action.move_to_location(right, bottom)
-    pointer.w3c_actions.pointer_action.pointer_up()
     pointer.perform()
     wait.until(lambda d: {n.get_attribute("data-id") for n in
-                          d.find_elements(By.CSS_SELECTOR, nodes + ".selected")} == {"analyze", "design"})
+                          d.find_elements(By.CSS_SELECTOR, nodes + ".selected")} == {"analyze", "design"},
+               f"Drag from {(left, top)} to {(right, bottom)}; canvas after pointer move: {canvas()}")
+    pointer.w3c_actions.pointer_action.pointer_up()
+    pointer.perform()
+    assert {n.get_attribute("data-id") for n in driver.find_elements(By.CSS_SELECTOR, nodes + ".selected")} == {"analyze", "design"}
     before = canvas()
     assert len(before["nodes"]) == 6 and len(set(before["edges"])) == 6
 
