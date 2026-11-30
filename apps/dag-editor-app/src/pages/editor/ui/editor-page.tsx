@@ -4,9 +4,9 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Copy, CornerDownRight, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, SubdagNode, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, SubdagNode, SubdagsExpanded, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -35,6 +35,7 @@ const edgeShapes = [
 export function EditorPage() {
   const editor = useEditor();
   const [copied, setCopied] = useState(false);
+  const [subdagsExpanded, setSubdagsExpanded] = useState(false);
   const [edgeMenu, setEdgeMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const menuShape = editor.edges.find((edge) => edge.id === edgeMenu?.id)?.data?.shape;
   const fileName = editor.path?.split(/[/\\]/).pop();
@@ -92,6 +93,7 @@ export function EditorPage() {
       )}
       <div className="editor-workspace">
         <section className="editor-canvas" aria-label="DAG 캔버스">
+          <SubdagsExpanded.Provider value={subdagsExpanded}>
           <ReactFlow
             key={editor.documentKey}
             nodes={editor.nodes}
@@ -148,6 +150,15 @@ export function EditorPage() {
               <button type="button" className="editor-align-wide" disabled={!editor.canAddBlock} title="선택한 노드를 서브 DAG 하나로 묶기" onClick={editor.foldSelected}>
                 <Package size={16} /> 서브 DAG로 묶기
               </button>
+              <button
+                type="button"
+                className="editor-align-wide"
+                aria-pressed={subdagsExpanded}
+                title="모든 서브 DAG를 안의 작업까지 그려 보이거나, 요약 한 줄로 줄입니다"
+                onClick={() => setSubdagsExpanded(!subdagsExpanded)}
+              >
+                {subdagsExpanded ? <><EyeOff size={16} /> 서브 DAG 간략히</> : <><Eye size={16} /> 서브 DAG 펼쳐 보기</>}
+              </button>
             </Panel>
             <ViewportPortal>
               {editor.guides.x !== undefined && <div className="editor-guide" data-axis="x" style={{ left: editor.guides.x }} />}
@@ -155,6 +166,7 @@ export function EditorPage() {
             </ViewportPortal>
             <Controls />
           </ReactFlow>
+          </SubdagsExpanded.Provider>
           {edgeMenu && (
             <div
               className="editor-menu"

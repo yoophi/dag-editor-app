@@ -112,8 +112,8 @@ function topoSort(dag: Dag) {
   }
 }
 
-// drawn widths of the node kinds, so a column can be centred without measuring
-const widths = { task: 150, condition: 190, subdag: 220 };
+/** Drawn width and height of each node kind, for laying nodes out without measuring them. */
+export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64] } as const;
 
 /**
  * Lays the DAG out as vertical stacks: steps that follow one another go straight down a column,
@@ -152,7 +152,7 @@ export function stackVertically(dag: Dag): Dag {
   return {
     ...dag,
     nodes: dag.nodes.map((node) => column.has(node.id)
-      ? { ...node, x: column.get(node.id)! * 280 + (widths.subdag - widths[node.kind ?? "task"]) / 2, y: row.get(node.id)! * 130 }
+      ? { ...node, x: column.get(node.id)! * 280 + (sizes.subdag[0] - sizes[node.kind ?? "task"][0]) / 2, y: row.get(node.id)! * 130 }
       : node),
     // a dragged line position belonged to the old layout
     edges: dag.edges.map((edge) => ({ ...edge, bend: undefined })),
