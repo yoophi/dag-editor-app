@@ -84,6 +84,12 @@ export function EditorPage() {
     return () => clearTimeout(timer);
   }, [editor.error]);
 
+  useEffect(() => {
+    if (!editor.notice) return;
+    const timer = setTimeout(editor.clearNotice, 10000);
+    return () => clearTimeout(timer);
+  }, [editor.notice]);
+
   async function copyPrompt() {
     await navigator.clipboard.writeText(editor.prompts[format]);
     setCopied(true);
@@ -124,6 +130,13 @@ export function EditorPage() {
         <div className="editor-error" role="alert">
           <span>{editor.error}</span>
           <button type="button" aria-label="오류 닫기" onClick={editor.clearError}><X size={16} /></button>
+        </div>
+      )}
+      {editor.notice && (
+        <div className="editor-error editor-notice" role="status">
+          <span>{editor.notice}</span>
+          <button type="button" onClick={() => { editor.undo(); editor.clearNotice(); }}><Undo2 size={15} /> 되돌리기</button>
+          <button type="button" aria-label="알림 닫기" onClick={editor.clearNotice}><X size={16} /></button>
         </div>
       )}
       <div className="editor-workspace">

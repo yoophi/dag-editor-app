@@ -4,7 +4,7 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
 } from "../../../entities/dag";
 
@@ -35,11 +35,14 @@ export function useEditor() {
   const [linked, setLinked] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const dropPosition = useRef<{ x: number; y: number } | null>(null);
   const forward = edges.filter((edge) => !edge.animated);
   const commonShape = edges.every((edge) => edge.data?.shape === edges[0].data?.shape) ? edges[0]?.data?.shape : undefined;
+  const latest = useRef(dag);
+  latest.current = dag;
   const dirty = snapshot !== saved;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -66,7 +69,14 @@ export function useEditor() {
   useEffect(() => {
     if (!isTauri()) return;
     const apply = (document: Dag) => show(document, []);
-    const stop = onAgentDocument(apply);
+    const stop = onAgentDocument((document) => {
+      // through the canvas form and back, so both sides are written the same way before they are compared
+      const next = fromDag(document);
+      const changed = changedNodes(latest.current, toDag(next.nodes, next.edges));
+      apply(document);
+      // the user did not do this: say so, and offer the way back
+      setNotice(`에이전트가 캔버스를 바꿨습니다 (노드 ${changed}개 변경).`);
+    });
     // pick up a DAG an agent set before this window was listening, and only then start reporting ours
     void liveDocument()
       .then((document) => { if (document.nodes.length > 0) apply(document); })
@@ -321,6 +331,8 @@ export function useEditor() {
     prompts,
     canAddNode: nodes.length < maxNodes,
     clearError: () => setError(null),
+    notice,
+    clearNotice: () => setNotice(null),
     updateSelected,
     // one edge per node pair: a condition's 참 and 거짓 cannot both point at the same target
     // only a condition branch may close a cycle; it then becomes a loop (back) edge
