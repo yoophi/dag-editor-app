@@ -16,7 +16,8 @@
     "@xyflow/react": "^12",
     "lucide-react": "^1.17.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "@yoophi/ui": "workspace:*"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
@@ -25,6 +26,8 @@
     "@vitejs/plugin-react": "^4.6.0",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.9",
+    "@tailwindcss/vite": "^4.3.3",
+    "tailwindcss": "^4.3.3"
   }
 }

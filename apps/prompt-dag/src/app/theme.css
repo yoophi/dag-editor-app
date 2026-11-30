@@ -1,0 +1,35 @@
+@import "@yoophi/ui/globals.css";
+
+:root {
+  --background: #f4f1e9;
+  --foreground: #223a34;
+  --card: #fdfcf8;
+  --card-foreground: var(--foreground);
+  --primary: #244f42;
+  --primary-foreground: #f8f6ee;
+  --secondary: #e5ebe2;
+  --secondary-foreground: var(--foreground);
+  --muted: #eae8de;
+  --muted-foreground: #545f54;
+  --border: #d8d8cb;
+  --input: #858b7a;
+  --ring: #825e24;
+  --sidebar: #eeece3;
+  --radius: 0.4375rem;
+  --destructive: #963b31;
+  --success: #285d42;
+  --warning: #78561d;
+  --selection: #dce9de;
+  --dag-selection: #285bbb;
+  --dag-selection-hover: #1d4ed8;
+  --dag-active: #2563eb;
+  --dag-condition-surface: #fdf3d7;
+  --app-font: "Geist Variable", "Apple SD Gothic Neo", system-ui, sans-serif;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}

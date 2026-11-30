@@ -1,2 +1,3 @@
 packages:
   - "apps/*"
+  - "vendor/agentic-workspace/packages/ui"

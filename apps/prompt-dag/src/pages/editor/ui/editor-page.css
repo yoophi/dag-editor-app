@@ -1,42 +1,45 @@
 :root {
-  font-family: "Avenir Next", "Segoe UI", sans-serif;
-  font-size: 13px;
-  color: #2c392e;
-  background: #f0eee6;
+  font-family: var(--app-font);
+  color: var(--foreground);
+  background: var(--background);
   -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, input, select, textarea { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid #96653f; outline-offset: 1px; }
-button:disabled, select:disabled { opacity: .45; cursor: default; }
-.editor { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+button, input, select, textarea { font-family: inherit; }
+.editor select, .editor textarea { color: inherit; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+select:disabled { opacity: .45; cursor: default; }
+.editor { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; font-size: 13px; }
 
 .editor-chrome, .editor-identity, .editor-actions { display: flex; align-items: center; gap: 8px; }
 .editor-chrome {
   flex: none;
   justify-content: space-between;
+  flex-wrap: wrap;
   min-height: 52px;
   padding: 8px 16px;
-  border-bottom: 1px solid #dfddd2;
-  background: #eeece3;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
 }
-.editor-identity span { margin-left: 6px; color: #636958; }
-.editor button, .editor select {
+.editor-identity span { margin-left: 6px; color: var(--muted-foreground); }
+.editor-actions { flex-wrap: wrap; gap: 6px; }
+.editor select, .editor-menu button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid #dcd8ca;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #f8f6ee;
+  background: var(--card);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
 }
-.editor button:hover:not(:disabled) { background: #e8e6db; }
-.editor-divider { width: 1px; height: 22px; background: #dcd8ca; }
+.editor select { border-color: var(--input); }
+.editor select:hover:not(:disabled), .editor-menu button:hover:not(:disabled) { background: var(--muted); }
+.editor-divider { width: 1px; height: 22px; background: var(--border); }
 
 .editor-error {
   position: fixed;
@@ -57,39 +60,38 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 }
 .editor-error span { overflow-wrap: anywhere; }
 
-.editor-workspace { display: flex; flex: 1; min-height: 0; }
-.editor-canvas { flex: 1; min-width: 0; }
+.editor-workspace { flex: 1; min-height: 0; }
+.editor-canvas { height: 100%; min-width: 0; }
 .editor-side {
-  flex: 0 0 clamp(300px, 30vw, 420px);
+  height: 100%;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-left: 1px solid #dfdbce;
-  background: #faf8f0;
+  background: var(--sidebar);
 }
-.editor-side section { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.editor-side section { display: flex; flex-direction: column; min-height: 0; gap: 10px; overflow: auto; padding: 14px 16px; }
 .editor-side h2 { display: flex; justify-content: space-between; align-items: center; margin: 0; font-size: 13px; }
-.editor-side p { margin: 0; color: #636958; }
-.editor-side label { display: flex; flex-direction: column; gap: 4px; color: #636958; font-weight: 600; }
+.editor-side p { margin: 0; color: var(--muted-foreground); }
+.editor-side label { display: flex; flex-direction: column; gap: 4px; color: var(--muted-foreground); font-weight: 600; }
 .editor .editor-side select { height: auto; }
-.editor-side input, .editor-side select, .editor-side textarea {
+.editor-side input[type="color"], .editor-side select, .editor-side textarea {
   padding: 7px 9px;
-  border: 1px solid #dcd8ca;
+  border: 1px solid var(--input);
   border-radius: 6px;
-  color: #2c392e;
-  background: #fff;
+  color: var(--foreground);
+  background: var(--card);
   font-weight: 400;
   resize: vertical;
 }
-.editor-output { flex: 1; min-height: 0; border-top: 1px solid #dfdbce; }
+.editor-output { flex: 1; min-height: 0; border-top: 1px solid var(--border); }
 .editor-output pre {
   flex: 1;
   overflow: auto;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid #dcd8ca;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--card);
   font: 12px/1.55 ui-monospace, Menlo, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -111,17 +113,17 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
   flex-direction: column;
   min-width: 120px;
   padding: 4px;
-  border: 1px solid #dcd8ca;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fffdf6;
+  background: var(--card);
   box-shadow: 0 6px 20px rgb(44 57 46 / .18);
 }
 .editor .editor-menu button { border: 0; background: transparent; justify-content: flex-start; }
-.editor .editor-menu button[aria-checked="true"] { color: #fff8e8; background: #3a4f3e; }
-.editor .editor-menu .editor-menu-cut { margin-top: 4px; border-top: 1px solid #e6e2d4; border-radius: 0 0 6px 6px; color: #9f4839; }
+.editor .editor-menu button[aria-checked="true"] { color: var(--primary-foreground); background: var(--primary); }
+.editor .editor-menu .editor-menu-cut { margin-top: 4px; border-top: 1px solid #e6e2d4; border-radius: 0 0 6px 6px; color: var(--destructive); }
 
 /* selection: a thick blue dashed outline no node colour can be mistaken for */
-.editor .react-flow__node.selected { outline: 3px dashed #2563eb; outline-offset: 3px; border-radius: 6px; }
+.editor .react-flow__node.selected { outline: 3px dashed var(--dag-selection); outline-offset: 3px; border-radius: 6px; }
 .editor .react-flow__node-condition.selected { outline: none; }
 /* a node under the pointer shows what it is joined to: its lines go bold, and so do the nodes one line away */
 .editor .react-flow__edge:has([data-touching="true"]) .react-flow__edge-path { stroke: #1a192b; stroke-width: 3.5; }
@@ -134,9 +136,9 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor .react-flow__node-condition:hover polygon { stroke: #1a192b; stroke-width: 3.5; }
 /* the line under the pointer stands out, so it can be told from its neighbours before it is clicked */
 .editor .react-flow__edge:hover .react-flow__edge-path { stroke: #1a192b; stroke-width: 3.5; }
-.editor .react-flow__edge.selected .react-flow__edge-path { stroke: #2563eb; stroke-width: 2.5; }
-.editor .react-flow__edge.selected:hover .react-flow__edge-path { stroke: #1d4ed8; stroke-width: 3.5; }
-.editor .react-flow__selection, .editor .react-flow__nodesselection-rect { border: 1.5px dashed #2563eb; background: rgb(37 99 235 / .08); }
+.editor .react-flow__edge.selected .react-flow__edge-path { stroke: var(--dag-selection); stroke-width: 2.5; }
+.editor .react-flow__edge.selected:hover .react-flow__edge-path { stroke: var(--dag-selection-hover); stroke-width: 3.5; }
+.editor .react-flow__selection, .editor .react-flow__nodesselection-rect { border: 1.5px dashed var(--dag-selection); background: rgb(37 99 235 / .08); }
 
 .editor-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .editor-inside { display: flex; align-items: center; gap: 10px; padding: 5px 12px 5px 5px; border: 1px solid #c9d2ea; border-radius: 9px; background: #eef1f9; font-weight: 700; }
@@ -146,17 +148,17 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 /* React Flow sets pointer-events inline, hence the override: a held node lets clicks through to its block */
 .editor .react-flow__node.locked-member { pointer-events: none !important; }
 .editor .editor-align { flex-wrap: wrap; max-width: calc(100% - 30px); }
-.editor .editor-align button[aria-pressed="true"] { color: #fff8e8; background: #3a4f3e; }
+.editor .editor-align button[aria-pressed="true"] { color: var(--primary-foreground); background: var(--primary); }
 
-.editor-tabs { display: flex; flex: none; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid #dfdbce; }
-.editor .editor-tabs button { border-bottom: 0; border-radius: 7px 7px 0 0; background: transparent; color: #636958; }
-.editor .editor-tabs button[aria-selected="true"] { color: #2c392e; background: #fff; }
+.editor-tabs { display: flex; flex: none; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); }
+.editor .editor-tabs button { color: var(--muted-foreground); }
+.editor .editor-tabs button[aria-selected="true"] { color: var(--secondary-foreground); background: var(--secondary); }
 .editor-side .editor-row { align-items: flex-end; }
-.editor-menu-field { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid #e6e2d4; color: #636958; font-weight: 600; }
-.editor-menu-field input { width: 100%; padding: 5px 8px; border: 1px solid #dcd8ca; border-radius: 6px; background: #fff; }
+.editor-menu-field { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid #e6e2d4; color: var(--muted-foreground); font-weight: 600; }
+.editor-menu-field input { width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); }
 .editor-side .editor-check { flex-direction: row; align-items: center; gap: 8px; }
 .editor-notice { bottom: 76px; border-color: #b9c6e3; color: #26324d; background: #eef1f9; }
-.editor .editor-menu .editor-menu-done { color: #2f6b45; }
+.editor .editor-menu .editor-menu-done { color: var(--success); }
 
 /* Finished work on the canvas. The setting only changes how things are drawn: the document, the prompt and MCP keep
    every step. A line counts by how many of its two steps are finished (data-finished: 0, 1 or 2). */
@@ -171,7 +173,7 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) { opacity: .3; }
 .editor-canvas[data-done-view="hide"] .react-flow__edge:has([data-finished="1"]) .react-flow__edge-path { stroke-dasharray: 3 5; }
 .editor-menu-states { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid #e6e2d4; }
-.editor .run-toggle[aria-pressed="true"] { color: #fff; background: #34563e; }
+.editor .run-toggle[aria-pressed="true"] { color: var(--card); background: #34563e; }
 .editor-side p.run-failure-reason {
   display: grid;
   gap: 4px;

@@ -37,7 +37,11 @@ fn open_document_window(app: &AppHandle) -> tauri::Result<String> {
     Ok(id)
 }
 
-const MCP_ADDR: &str = "127.0.0.1:7438";
+const MCP_ADDR: &str = if cfg!(dev) {
+    "127.0.0.1:7440"
+} else {
+    "127.0.0.1:7438"
+};
 
 fn main() {
     tauri::Builder::default()
