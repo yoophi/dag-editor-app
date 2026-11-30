@@ -7,6 +7,12 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 사용자는 PromptDAG 앱에서 작업 계획을 DAG로 그린다. 노드는 작업, 선은 "이 작업이 끝나야 저 작업을 시작한다"는 의존 관계다. 앱은 그 DAG에서 번호가 붙은 실행 프롬프트를 만든다. 에이전트는 MCP로 같은 DAG를 읽고 고친다.
 
+## 먼저 내 창을 정한다
+
+- 사용자의 기존 계획을 편집할 때는 `list_windows`에서 ID, 제목, 경로, 노드 수를 보고 지정한 창을 찾는다. 여러 창 중 어느 것인지 구별하기 어려우면 사용자에게 확인한다.
+- 새 계획을 독립적으로 작업할 때는 `open_window`로 내 창을 열고 반환된 `id`를 사용한다.
+- 이후 `get_instructions`, `get_dag`, `set_dag`와 부분 수정 도구를 부를 때마다 같은 ID를 인자에 넣는다(예: `{"window":"w-2"}`). 창이 하나일 때만 생략할 수 있다.
+
 ## 먼저 읽는다
 
 - 무엇을 하든 `get_dag`로 사용자가 지금 보는 화면을 먼저 읽는다. 사용자가 방금 고쳤을 수 있다.
@@ -69,5 +75,5 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 ```sh
 curl -s http://127.0.0.1:7438/mcp -H 'Content-Type: application/json' -d @request.json
-# request.json: {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_dag","arguments":{"nodes":[...],"edges":[...]}}}
+# request.json: {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_dag","arguments":{"window":"w-2","nodes":[...],"edges":[...]}}}
 ```

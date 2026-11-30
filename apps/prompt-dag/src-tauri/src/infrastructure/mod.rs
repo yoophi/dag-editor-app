@@ -21,12 +21,21 @@ pub struct TauriNotifier {
     pub window: String,
 }
 
+#[derive(serde::Serialize)]
+pub struct AgentDocument {
+    pub document: DocumentData,
+    pub revision: u64,
+}
+
 impl DagNotifier for TauriNotifier {
-    fn replaced(&self, document: &Dag) {
+    fn replaced(&self, document: &Dag, revision: u64) {
         let _ = self.app.emit_to(
             tauri::EventTarget::webview_window(self.window.clone()),
             "dag",
-            &DocumentData::from(document),
+            &AgentDocument {
+                document: DocumentData::from(document),
+                revision,
+            },
         );
     }
 }

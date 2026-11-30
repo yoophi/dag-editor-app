@@ -6,7 +6,7 @@ use crate::{
     infrastructure::{templates, DocumentData, FileStore},
 };
 use serde::Serialize;
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -73,28 +73,41 @@ pub async fn save_dag(
     .map_err(|error| error.to_string())?
 }
 
+#[derive(Serialize)]
+pub struct LiveSnapshot {
+    document: DocumentData,
+    revision: u64,
+    path: Option<String>,
+}
+
 /// The webview asks on load, in case an agent set a DAG before the window was listening.
 #[tauri::command]
 pub fn live_dag(
     window: tauri::WebviewWindow,
-    windows: tauri::State<DocumentWindows>,
-) -> Result<DocumentData, String> {
-    Ok(windows
-        .get(window.label())?
-        .read(|document, _| DocumentData::from(document)))
+    windows: tauri::State<Arc<DocumentWindows>>,
+) -> Result<Option<LiveSnapshot>, String> {
+    Ok(windows.get(window.label())?.read(|state| {
+        state.initialized.then(|| LiveSnapshot {
+            document: DocumentData::from(&state.dag),
+            revision: state.revision,
+            path: state.path.clone(),
+        })
+    }))
 }
 
 /// The webview reports every edit so agents reading over MCP see what the user sees.
 #[tauri::command]
 pub fn sync_dag(
     window: tauri::WebviewWindow,
-    windows: tauri::State<DocumentWindows>,
+    windows: tauri::State<Arc<DocumentWindows>>,
     document: DocumentData,
     prompts: Prompts,
+    path: Option<String>,
+    revision: u64,
 ) -> Result<(), String> {
     windows
         .get(window.label())?
-        .sync(Dag::from(document), prompts)
+        .sync(Dag::from(document), prompts, path, revision)
 }
 
 #[derive(Serialize)]
