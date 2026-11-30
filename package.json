@@ -1,0 +1,11 @@
+{
+  "name": "dag-editor-workspace",
+  "private": true,
+  "packageManager": "pnpm@9.10.0",
+  "scripts": {
+    "dev": "pnpm --filter @yoophi/dag-editor-app tauri:dev",
+    "build": "pnpm --filter @yoophi/dag-editor-app build",
+    "check-types": "pnpm --filter @yoophi/dag-editor-app check-types",
+    "test": "pnpm --filter @yoophi/dag-editor-app test && cargo test --locked --workspace"
+  }
+}
