@@ -22,5 +22,5 @@
   -webkit-line-clamp: 2;
 }
 .condition-node-branch { position: absolute; color: #8a5a10; font-size: 10px; font-weight: 700; pointer-events: none; }
-.condition-node-branch[data-branch="yes"] { right: 4px; top: 26px; }
-.condition-node-branch[data-branch="no"] { left: calc(50% + 10px); bottom: 2px; }
+.condition-node-branch[data-branch="then"] { right: 4px; top: 26px; }
+.condition-node-branch[data-branch="else"] { left: calc(50% + 10px); bottom: 2px; }

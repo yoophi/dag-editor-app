@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const MAX_NODES: usize = 1000;
 const MAX_EDGES: usize = 5000;
 const MAX_TITLE_LENGTH: usize = 160;
@@ -42,8 +42,8 @@ pub enum Kind {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Branch {
-    Yes,
-    No,
+    Then,
+    Else,
 }
 
 #[derive(Debug, PartialEq)]

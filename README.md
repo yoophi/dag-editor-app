@@ -75,7 +75,7 @@ claude mcp add --transport http dag-editor http://127.0.0.1:7438/mcp
 기본은 YAML(`.dag.yaml`)이고, 파일 이름이 `.json`이면 같은 구조를 JSON으로 읽고 쓴다.
 
 ```yaml
-version: 1
+version: 2
 nodes:
   - id: implement
     title: 구현
@@ -95,13 +95,14 @@ edges:
     target: passed
   - source: passed
     target: implement
-    branch: no
+    branch: else
     back: true
     shape: step
 ```
 
 - 노드의 `kind`는 `task`(기본), `condition`, `subdag`(중첩 `dag`를 가진다), `context`다.
-- 조건에서 나가는 선에는 `branch`가 있어야 한다. `back: true`는 앞 단계로 돌아가는 반복 분기이고, 그 밖의 순환은 거부된다.
+- 조건에서 나가는 선에는 `branch`(`then` 또는 `else`)가 있어야 한다. `back: true`는 앞 단계로 돌아가는 반복 분기이고, 그 밖의 순환은 거부된다.
+- 버전 1 파일(분기 값이 `yes`/`no`)도 그대로 열리고, 저장하면 버전 2가 된다.
 - `shape`(`curve`, `straight`, `step`), `bend`, 노드의 `color`, 배경 `blocks`는 모양만 정하고 순서에는 영향이 없다.
 
 ## 구조

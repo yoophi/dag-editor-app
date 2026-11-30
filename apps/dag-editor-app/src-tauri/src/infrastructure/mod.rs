@@ -25,8 +25,6 @@ impl DagNotifier for TauriNotifier {
 
 /// Reads and writes a document as YAML, or as JSON when the file is named `.json`.
 /// YAML is the default because it keeps a multi-line prompt readable as a block instead of one escaped line.
-// shortcut: a branch is written as a bare `yes`/`no`, a string in YAML 1.2 but a boolean to YAML 1.1 readers such as
-// PyYAML; rename the two values if these files ever need to be read by such tools
 pub struct FileStore {
     path: PathBuf,
 }
@@ -223,6 +221,28 @@ mod tests {
             open_document(&store).unwrap().nodes[0].title,
             "직접 쓴 작업"
         );
+    }
+
+    #[test]
+    fn version_1_documents_open_and_are_saved_as_version_2() {
+        let directory = tempfile::tempdir().unwrap();
+        for (name, old) in [
+            ("old.dag.json", r#"{"version":1,"nodes":[{"id":"ok","kind":"condition","title":"통과?","x":0,"y":0},{"id":"a","title":"A","x":0,"y":0},{"id":"b","title":"B","x":0,"y":0}],"edges":[{"source":"ok","target":"b","branch":"yes"},{"source":"a","target":"ok"},{"source":"ok","target":"a","branch":"no","back":true}]}"#),
+            ("old.dag.yaml", "version: 1\nnodes:\n  - {id: ok, kind: condition, title: 통과?, x: 0, y: 0}\n  - {id: a, title: A, x: 0, y: 0}\nedges:\n  - {source: ok, target: a, branch: yes}\n"),
+        ] {
+            let store = FileStore::new(directory.path().join(name));
+            std::fs::write(&store.path, old).unwrap();
+            let document = open_document(&store).unwrap();
+            assert_eq!((document.version, document.edges[0].branch), (2, Some(crate::domain::Branch::Then)));
+            save_document(&store, &document).unwrap();
+            let text = std::fs::read_to_string(&store.path).unwrap();
+            assert!(!text.contains("yes") && text.contains("then"), "{text}");
+            assert_eq!(open_document(&store).unwrap(), document);
+        }
+        // a version from the future is still refused
+        assert!(parse(r#"{"version":3,"nodes":[],"edges":[]}"#)
+            .validate()
+            .is_err());
     }
 
     #[test]
