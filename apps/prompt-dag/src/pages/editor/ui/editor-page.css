@@ -123,7 +123,10 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 /* selection: a thick blue dashed outline no node colour can be mistaken for */
 .editor .react-flow__node.selected { outline: 3px dashed #2563eb; outline-offset: 3px; border-radius: 6px; }
 .editor .react-flow__node-condition.selected { outline: none; }
+/* the line under the pointer stands out, so it can be told from its neighbours before it is clicked */
+.editor .react-flow__edge:hover .react-flow__edge-path { stroke: #1a192b; stroke-width: 3.5; }
 .editor .react-flow__edge.selected .react-flow__edge-path { stroke: #2563eb; stroke-width: 2.5; }
+.editor .react-flow__edge.selected:hover .react-flow__edge-path { stroke: #1d4ed8; stroke-width: 3.5; }
 .editor .react-flow__selection, .editor .react-flow__nodesselection-rect { border: 1.5px dashed #2563eb; background: rgb(37 99 235 / .08); }
 
 .editor-row { display: flex; flex-wrap: wrap; gap: 6px; }
