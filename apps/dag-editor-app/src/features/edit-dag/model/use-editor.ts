@@ -168,7 +168,7 @@ export function useEditor() {
     foldSelected: () => {
       const ids = new Set(nodes.filter((node) => node.selected && node.type !== "block").map((node) => node.id));
       const folded = collapse(view, ids, crypto.randomUUID());
-      if (!folded) return setError("선택한 노드 사이에 선택하지 않은 노드가 끼어 있어 묶을 수 없습니다. 그 노드도 함께 선택하세요.");
+      if (typeof folded === "string") return setError(folded);
       show(folded, stack);
     },
     /** The title of the sub DAG being edited on its own, or null on the whole DAG. */
