@@ -85,10 +85,13 @@ test("a sub DAG folds, numbers its own steps, and unfolds onto its first and las
     nodes: [step("a", 0), step("b", 100), step("c", 200), step("d", 300)],
     edges: [{ source: "a", target: "b" }, { source: "b", target: "c" }, { source: "c", target: "d" }],
   };
-  // b sits between a and c: folding a and c alone would point the group at itself through b
-  expect(collapse(dag, new Set(["a", "c"]), "g")).toBeNull();
+  // a and c without b are two separate starts: a sub DAG needs one way in and one way out
+  expect(collapse(dag, new Set(["a", "c"]), "g")).toContain("시작 작업이 2개, 마지막 작업이 2개");
+  // an outside line reaching the middle of the group is a second way in
+  const sideDoor: Dag = { ...dag, edges: [...dag.edges, { source: "a", target: "c" }] };
+  expect(collapse(sideDoor, new Set(["b", "c"]), "g")).toContain("선 1개가 첫 작업(b)이나 마지막 작업(c)이 아닌 곳");
 
-  const folded = collapse(dag, new Set(["b", "c"]), "g")!;
+  const folded = collapse(dag, new Set(["b", "c"]), "g") as Dag;
   expect(folded.nodes.map((node) => node.id)).toEqual(["a", "d", "g"]);
   expect(folded.edges).toEqual([{ source: "a", target: "g", bend: undefined }, { source: "g", target: "d", shape: undefined }]);
   const group = folded.nodes[2];

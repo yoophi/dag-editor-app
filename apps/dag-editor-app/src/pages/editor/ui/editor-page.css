@@ -38,7 +38,23 @@ button:disabled, select:disabled { opacity: .45; cursor: default; }
 .editor button:hover:not(:disabled) { background: #e8e6db; }
 .editor-divider { width: 1px; height: 22px; background: #dcd8ca; }
 
-.editor-error { display: flex; flex: none; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 16px; color: #7b3626; background: #f6e4d9; }
+.editor-error {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(640px, calc(100vw - 48px));
+  padding: 10px 10px 10px 16px;
+  border: 1px solid #e3b9a6;
+  border-radius: 10px;
+  color: #7b3626;
+  background: #f6e4d9;
+  box-shadow: 0 8px 28px rgb(44 57 46 / .22);
+  transform: translateX(-50%);
+}
 .editor-error span { overflow-wrap: anywhere; }
 
 .editor-workspace { display: flex; flex: 1; min-height: 0; }

@@ -242,11 +242,22 @@ export function summarize(dag: Dag) {
 
 /**
  * Folds the nodes in `ids` into one sub DAG node. Lines crossing the boundary are re-attached to the new node.
- * Returns null when that would make a cycle, which happens when an unselected node sits between selected ones.
+ * A sub DAG has one way in and one way out, so the nodes must start with a single step and finish on a single step,
+ * and outside lines may only arrive at the first and leave from the last. Otherwise the reason comes back as text.
  */
-export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | null {
+export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
   const inner = dag.nodes.filter((node) => ids.has(node.id));
-  if (inner.length === 0) return null;
+  if (inner.length === 0) return "묶을 노드를 선택하세요.";
+  const { firsts, lasts } = ends({ ...dag, nodes: inner, edges: dag.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) });
+  if (firsts.length !== 1 || lasts.length !== 1) {
+    return `서브 DAG는 입력과 출력이 하나씩이어야 합니다. 선택한 노드에는 시작 작업이 ${firsts.length}개, 마지막 작업이 ${lasts.length}개 있습니다.`;
+  }
+  const strays = dag.edges.filter((edge) =>
+    (ids.has(edge.target) && !ids.has(edge.source) && edge.target !== firsts[0].id) ||
+    (ids.has(edge.source) && !ids.has(edge.target) && edge.source !== lasts[0].id));
+  if (strays.length > 0) {
+    return `서브 DAG는 입력과 출력이 하나씩이어야 합니다. 바깥과 이어진 선 ${strays.length}개가 첫 작업(${firsts[0].title})이나 마지막 작업(${lasts[0].title})이 아닌 곳에 닿아 있습니다.`;
+  }
   const x = Math.min(...inner.map((node) => node.x));
   const y = Math.min(...inner.map((node) => node.y));
   const edges: Link[] = [];
@@ -269,7 +280,9 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | null {
     }],
     edges,
   };
-  return topoSort(folded).length === folded.nodes.length ? folded : null;
+  return topoSort(folded).length === folded.nodes.length
+    ? folded
+    : "선택한 노드 사이에 선택하지 않은 노드가 끼어 있어 묶을 수 없습니다. 그 노드도 함께 선택하세요.";
 }
 
 /** The steps a DAG starts with and the steps it finishes on: where lines from outside a sub DAG arrive and leave. */

@@ -53,6 +53,13 @@ export function EditorPage() {
     return () => window.removeEventListener("keydown", onKeyboard);
   });
 
+  // errors show as a toast that goes away on its own
+  useEffect(() => {
+    if (!editor.error) return;
+    const timer = setTimeout(editor.clearError, 6000);
+    return () => clearTimeout(timer);
+  }, [editor.error]);
+
   async function copyPrompt() {
     await navigator.clipboard.writeText(editor.prompt);
     setCopied(true);
