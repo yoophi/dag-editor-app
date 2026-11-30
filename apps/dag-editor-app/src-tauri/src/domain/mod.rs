@@ -36,6 +36,8 @@ pub enum Kind {
     Task,
     Condition,
     Subdag,
+    /// Guidance rather than a step; its lines mark the steps it is for.
+    Context,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
   boundary, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
-  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
+  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
 } from "../../../entities/dag";
 
 const initial = fromDag(templates["기능 구현 (병렬 합류)"]);
@@ -213,15 +213,16 @@ export function useEditor() {
       // first in the list so it is drawn underneath everything else
       setNodes((current) => [block, ...current]);
     },
-    /** Turns the selected node into a task or a condition, fixing the lines that leave it to suit. */
-    setKind: (kind: "task" | "condition") => {
-      const id = nodes.find((node) => node.selected)?.id;
+    /** Turns a node (the selected one unless named) into a task, a condition or a context note, fixing its lines to suit. */
+    setKind: (kind: Exclude<Kind, "subdag">, id = nodes.find((node) => node.selected)?.id) => {
       setNodes((current) => current.map((node) => node.id === id
-        ? { ...node, type: kind === "condition" ? "condition" : undefined }
+        ? { ...node, type: kind === "task" ? undefined : kind }
         : node));
       setEdges((current) => current
-        // only a condition can loop back, so a task drops those lines; a new condition sends its lines out of 참
+        // only a condition can loop back, so anything else drops those lines; a new condition sends its lines out of 참
         .filter((edge) => edge.source !== id || kind === "condition" || !edge.animated)
+        // a context note is not a step, so nothing leads into it
+        .filter((edge) => edge.target !== id || kind !== "context")
         .map((edge) => edge.source !== id ? edge : fromDag({
           version: 1,
           nodes: [],
@@ -265,13 +266,13 @@ export function useEditor() {
       // a new line takes the shape the others share
       edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
     }).edges[0], current)),
-    addNode: (kind?: "condition") => {
+    addNode: (kind?: "condition" | "context") => {
       if (nodes.length >= maxNodes) return;
       const offset = (nodes.length % 8) * 24; // keeps consecutive new nodes from stacking exactly
       const position = flow.screenToFlowPosition({ x: window.innerWidth / 2 - 200 + offset, y: window.innerHeight / 2 + offset });
       setNodes((current) => [
         ...current.map((node) => ({ ...node, selected: false })),
-        { ...fromDag({ version: 1, nodes: [{ id: crypto.randomUUID(), kind, title: kind ? "조건?" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
+        { ...fromDag({ version: 1, nodes: [{ id: crypto.randomUUID(), kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
       ]);
     },
     removeSelected: () => void flow.deleteElements({

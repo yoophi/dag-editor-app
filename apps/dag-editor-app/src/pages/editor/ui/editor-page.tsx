@@ -4,9 +4,9 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, SquareDashed, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Spline, Square, SquareDashed, StickyNote, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, SubdagNode, SubdagsExpanded, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -16,7 +16,7 @@ const deleteKeys = ["Backspace", "Delete"];
 const panButtons = [1];
 // leaves room for the toolbar that floats over the top of the canvas
 const fitOptions = { padding: 0.25 };
-const nodeTypes = { condition: ConditionNode, block: BlockNode, subdag: SubdagNode };
+const nodeTypes = { condition: ConditionNode, block: BlockNode, subdag: SubdagNode, context: ContextNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
   ["left", "왼쪽 맞춤", AlignStartVertical],
@@ -25,6 +25,11 @@ const alignButtons = [
   ["top", "위쪽 맞춤", AlignStartHorizontal],
   ["middle", "세로 가운데 맞춤", AlignCenterHorizontal],
   ["bottom", "아래쪽 맞춤", AlignEndHorizontal],
+] as const;
+const nodeKinds = [
+  ["task", "작업", Square],
+  ["condition", "조건", GitFork],
+  ["context", "컨텍스트 (가이드 텍스트)", StickyNote],
 ] as const;
 const edgeShapes = [
   [undefined, "곡선", Spline],
@@ -36,8 +41,10 @@ export function EditorPage() {
   const editor = useEditor();
   const [copied, setCopied] = useState(false);
   const [subdagsExpanded, setSubdagsExpanded] = useState(false);
-  const [edgeMenu, setEdgeMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-  const menuShape = editor.edges.find((edge) => edge.id === edgeMenu?.id)?.data?.shape;
+  // the right-click menu of a line (its shape, cutting it) or of a node (its type)
+  const [menu, setMenu] = useState<{ edge?: string; node?: string; x: number; y: number } | null>(null);
+  const menuShape = editor.edges.find((edge) => edge.id === menu?.edge)?.data?.shape;
+  const menuKind = editor.nodes.find((node) => node.id === menu?.node)?.type ?? "task";
   const fileName = editor.path?.split(/[/\\]/).pop();
 
   function onKeyboard(event: KeyboardEvent) {
@@ -89,6 +96,7 @@ export function EditorPage() {
           <span className="editor-divider" />
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode()}><Plus size={16} /> 작업 추가</button>
           <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("condition")}><GitFork size={16} /> 조건 추가</button>
+          <button type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("context")}><StickyNote size={16} /> 컨텍스트 추가</button>
           <button type="button" onClick={editor.removeSelected} title="선택 항목 삭제 (Delete)"><Trash2 size={16} /> 삭제</button>
         </div>
       </header>
@@ -122,7 +130,14 @@ export function EditorPage() {
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
               if (edge.className === "ghost-edge") return;
-              setEdgeMenu({ id: edge.id, x: event.clientX, y: event.clientY });
+              setMenu({ edge: edge.id, x: event.clientX, y: event.clientY });
+            }}
+            onNodeContextMenu={(event, node) => {
+              event.preventDefault();
+              // blocks, sub DAGs and ghosts have no type to switch
+              if (node.type === undefined || node.type === "condition" || node.type === "context") {
+                if (node.className !== "ghost-node") setMenu({ node: node.id, x: event.clientX, y: event.clientY });
+              }
             }}
             minZoom={0.2}
             fitView
@@ -174,48 +189,58 @@ export function EditorPage() {
             <Controls />
           </ReactFlow>
           </SubdagsExpanded.Provider>
-          {edgeMenu && (
+          {menu && (
             <div
               className="editor-menu"
               role="menu"
-              aria-label="연결선 메뉴"
-              style={{ left: edgeMenu.x, top: edgeMenu.y }}
+              aria-label={menu.edge ? "연결선 메뉴" : "노드 유형"}
+              style={{ left: menu.x, top: menu.y }}
               // WebKit does not focus a clicked button, which would blur the menu shut before the click lands
               onMouseDown={(event) => event.preventDefault()}
-              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setEdgeMenu(null); }}
+              onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}
+              onClick={() => setMenu(null)}
               onKeyDown={(event) => {
                 const item = document.activeElement;
-                if (event.key === "Escape") setEdgeMenu(null);
+                if (event.key === "Escape") setMenu(null);
                 else if (event.key === "ArrowDown") (item?.nextElementSibling as HTMLElement | null)?.focus();
                 else if (event.key === "ArrowUp") (item?.previousElementSibling as HTMLElement | null)?.focus();
               }}
             >
-              {edgeShapes.map(([shape, label, Icon]) => (
+              {menu.node && nodeKinds.map(([kind, label, Icon]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={menuKind === kind}
+                  autoFocus={menuKind === kind}
+                  onClick={() => editor.setKind(kind, menu.node)}
+                >
+                  <Icon size={15} /> {label}
+                </button>
+              ))}
+              {menu.edge && edgeShapes.map(([shape, label, Icon]) => (
                 <button
                   key={label}
                   type="button"
                   role="menuitemradio"
                   aria-checked={menuShape === shape}
                   autoFocus={menuShape === shape}
-                  onClick={() => { editor.setEdgeShape(edgeMenu.id, shape); setEdgeMenu(null); }}
+                  onClick={() => editor.setEdgeShape(menu.edge!, shape)}
                 >
                   <Icon size={15} /> {label}
                 </button>
               ))}
-              <button
-                type="button"
-                role="menuitem"
-                className="editor-menu-cut"
-                onClick={() => { editor.disconnect(edgeMenu.id); setEdgeMenu(null); }}
-              >
-                <Unlink size={15} /> 연결 끊기
-              </button>
+              {menu.edge && (
+                <button type="button" role="menuitem" className="editor-menu-cut" onClick={() => editor.disconnect(menu.edge!)}>
+                  <Unlink size={15} /> 연결 끊기
+                </button>
+              )}
             </div>
           )}
         </section>
         <aside className="editor-side">
           <section aria-label="선택한 작업">
-            <h2>{editor.selected?.type === "block" ? "선택한 배경" : editor.selected?.type === "subdag" ? "선택한 서브 DAG" : editor.selected?.type === "condition" ? "선택한 조건" : "선택한 작업"}</h2>
+            <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>
             {editor.selected?.type === "block" ? (
               <>
                 <label>
@@ -254,11 +279,10 @@ export function EditorPage() {
                   <label>
                     유형
                     <select
-                      value={editor.selected.type === "condition" ? "condition" : "task"}
-                      onChange={(event) => editor.setKind(event.target.value as "task" | "condition")}
+                      value={editor.selected.type ?? "task"}
+                      onChange={(event) => editor.setKind(event.target.value as "task" | "condition" | "context")}
                     >
-                      <option value="task">작업</option>
-                      <option value="condition">조건</option>
+                      {nodeKinds.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
                     </select>
                   </label>
                 )}
@@ -271,7 +295,7 @@ export function EditorPage() {
                   />
                 </label>
                 <label>
-                  {editor.selected.type === "condition" ? "판단 기준" : editor.selected.type === "subdag" ? "설명" : "프롬프트"}
+                  {{ condition: "판단 기준", subdag: "설명", context: "가이드 텍스트" }[editor.selected.type ?? ""] ?? "프롬프트"}
                   <textarea
                     value={editor.selected.data.prompt}
                     maxLength={maxPromptLength}

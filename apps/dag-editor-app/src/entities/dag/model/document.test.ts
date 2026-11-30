@@ -140,6 +140,24 @@ test("stackVertically runs a sequence straight down and sends extra lines to the
   expect(stacked.edges.map((edge) => edge.bend)).toEqual([...Array(7).fill(undefined), { x: 1, y: 1 }]);
 });
 
+test("context nodes are guidance: out of the order, named on the steps they point at", () => {
+  const dag: Dag = {
+    version: 1,
+    nodes: [
+      { id: "rule", kind: "context", title: "코딩 규칙", prompt: "요청하지 않은 추상화는 넣지 않는다.", x: 0, y: 0 },
+      { id: "a", title: "구현", prompt: "구현한다", x: 0, y: 0 },
+      { id: "b", title: "검증", prompt: "", x: 0, y: 0 },
+    ],
+    edges: [{ source: "rule", target: "a" }, { source: "a", target: "b" }],
+  };
+  const prompt = composePrompt(dag);
+  expect(prompt).toContain("## 컨텍스트: 코딩 규칙\n\n요청하지 않은 추상화는 넣지 않는다.\n\n## 1. 구현\n\n참고 컨텍스트: 코딩 규칙\n\n구현한다\n\n## 2. 검증\n\n선행 작업: 1");
+  expect(prompt).toContain("번호 순서대로");
+  // a context node inside a selection is not a second way in
+  expect(typeof collapse(dag, new Set(["rule", "a", "b"]), "g")).toBe("object");
+  expect(toDag(fromDag(dag).nodes, fromDag(dag).edges)).toEqual(dag);
+});
+
 test("templates are acyclic and survive the React Flow round trip", () => {
   for (const dag of Object.values(templates)) {
     expect(composePrompt(dag).match(/^## /gm) ?? []).toHaveLength(dag.nodes.length);
