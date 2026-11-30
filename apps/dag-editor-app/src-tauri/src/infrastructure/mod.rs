@@ -5,12 +5,12 @@ use crate::{
     application::{DagNotifier, DocumentStore},
     domain::Dag,
 };
-use tauri::{AppHandle, Emitter};
 use std::{
     fs::File,
     io::{BufWriter, Read, Write},
     path::PathBuf,
 };
+use tauri::{AppHandle, Emitter};
 
 const MAX_DOCUMENT_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -37,7 +37,9 @@ impl FileStore {
     }
 
     fn is_json(&self) -> bool {
-        self.path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+        self.path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
     }
 }
 
@@ -128,11 +130,22 @@ mod tests {
             r#"{"version":1,"nodes":[{"id":"a","title":"A","x":0,"y":0},{"id":"b","title":"B","x":0,"y":0},{"id":"c","title":"C","x":0,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c"}]}"#,
         );
         save_document(&store, &document).unwrap();
-        document.edges.push(crate::domain::Edge { source: "c".into(), target: "a".into(), branch: None, back: false, bend: None, shape: crate::domain::Shape::Curve });
+        document.edges.push(crate::domain::Edge {
+            source: "c".into(),
+            target: "a".into(),
+            branch: None,
+            back: false,
+            bend: None,
+            shape: crate::domain::Shape::Curve,
+        });
 
         assert!(save_document(&store, &document).is_err());
         assert_eq!(open_document(&store).unwrap().edges.len(), 2);
-        std::fs::write(&path, serde_json::to_vec(&DocumentData::from(&document)).unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&DocumentData::from(&document)).unwrap(),
+        )
+        .unwrap();
         assert!(open_document(&store).is_err());
     }
 
@@ -143,9 +156,13 @@ mod tests {
             r##"{"id":"g","color":"#12345;x","x":0,"y":0,"width":10,"height":10}"##,
             r##"{"id":"g","color":"#123456","x":0,"y":0,"width":0,"height":10}"##,
         ] {
-            let node = parse(r#"{"nodes":[{"id":"a","title":"A","x":0,"y":0,"color":"url(x)"}],"edges":[]}"#);
+            let node = parse(
+                r#"{"nodes":[{"id":"a","title":"A","x":0,"y":0,"color":"url(x)"}],"edges":[]}"#,
+            );
             assert!(node.validate().is_err());
-            let document = parse(&format!(r##"{{"version":1,"nodes":[],"edges":[],"blocks":[{block}]}}"##));
+            let document = parse(&format!(
+                r##"{{"version":1,"nodes":[],"edges":[],"blocks":[{block}]}}"##
+            ));
             assert!(document.validate().is_err(), "{block}");
         }
     }
@@ -160,9 +177,17 @@ mod tests {
         let document = nested(r#"[{"source":"a","target":"b"}]"#);
         assert!(document.validate().is_ok());
         assert_eq!(Dag::from(DocumentData::from(&document)), document);
-        assert!(nested(r#"[{"source":"a","target":"b"},{"source":"b","target":"a"}]"#).validate().is_err());
+        assert!(
+            nested(r#"[{"source":"a","target":"b"},{"source":"b","target":"a"}]"#)
+                .validate()
+                .is_err()
+        );
         // a nested DAG on a plain task, or a sub DAG without one, is malformed
-        assert!(parse(r#"{"nodes":[{"id":"g","kind":"subdag","title":"묶음","x":0,"y":0}],"edges":[]}"#).validate().is_err());
+        assert!(parse(
+            r#"{"nodes":[{"id":"g","kind":"subdag","title":"묶음","x":0,"y":0}],"edges":[]}"#
+        )
+        .validate()
+        .is_err());
         assert!(parse(r#"{"nodes":[{"id":"t","title":"T","x":0,"y":0,"dag":{"nodes":[],"edges":[]}}],"edges":[]}"#).validate().is_err());
     }
 
@@ -179,13 +204,25 @@ mod tests {
 
         let text = std::fs::read_to_string(&path).unwrap();
         // the prompt is a block, each line as written, not one escaped string
-        assert!(text.contains("prompt: |-\n    실패가 없는지 판단한다.\n    3회 반복해도 안 되면 멈춘다.\n"), "{text}");
+        assert!(
+            text.contains(
+                "prompt: |-\n    실패가 없는지 판단한다.\n    3회 반복해도 안 되면 멈춘다.\n"
+            ),
+            "{text}"
+        );
         // a value another reader could take for a comment is quoted
         assert!(text.contains("color: '#7c9cbf'"), "{text}");
         // a hand-written file may leave out what has a default
         let store = FileStore::new(directory.path().join("hand.yml"));
-        std::fs::write(&store.path, "nodes:\n  - {id: a, title: 직접 쓴 작업, x: 0, y: 0}\nedges: []\n").unwrap();
-        assert_eq!(open_document(&store).unwrap().nodes[0].title, "직접 쓴 작업");
+        std::fs::write(
+            &store.path,
+            "nodes:\n  - {id: a, title: 직접 쓴 작업, x: 0, y: 0}\nedges: []\n",
+        )
+        .unwrap();
+        assert_eq!(
+            open_document(&store).unwrap().nodes[0].title,
+            "직접 쓴 작업"
+        );
     }
 
     #[test]

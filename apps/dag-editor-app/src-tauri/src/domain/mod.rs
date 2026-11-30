@@ -82,12 +82,19 @@ pub enum Shape {
 
 /// A colour ends up in a style attribute, so nothing but a plain hex value gets through.
 fn is_hex_colour(colour: &str) -> bool {
-    colour.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    colour
+        .strip_prefix('#')
+        .is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 impl Dag {
     pub fn empty() -> Self {
-        Self { version: VERSION, nodes: Vec::new(), edges: Vec::new(), blocks: Vec::new() }
+        Self {
+            version: VERSION,
+            nodes: Vec::new(),
+            edges: Vec::new(),
+            blocks: Vec::new(),
+        }
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -110,13 +117,18 @@ impl Dag {
         }
         let mut block_ids = HashSet::new();
         for block in &self.blocks {
-            if block.id.trim().is_empty() || block.id.len() > 128 || !block_ids.insert(block.id.as_str()) {
+            if block.id.trim().is_empty()
+                || block.id.len() > 128
+                || !block_ids.insert(block.id.as_str())
+            {
                 return Err("The document contains an invalid or duplicate block ID.");
             }
             if !is_hex_colour(&block.color) {
                 return Err("A colour must look like #rrggbb.");
             }
-            if block.title.chars().count() > MAX_TITLE_LENGTH || !(block.width > 0.0 && block.height > 0.0) {
+            if block.title.chars().count() > MAX_TITLE_LENGTH
+                || !(block.width > 0.0 && block.height > 0.0)
+            {
                 return Err("A block needs a positive size and a title of at most 160 characters.");
             }
         }
@@ -128,7 +140,11 @@ impl Dag {
             if node.kind == Kind::Condition {
                 conditions.insert(id);
             }
-            if node.color.as_deref().is_some_and(|colour| !is_hex_colour(colour)) {
+            if node
+                .color
+                .as_deref()
+                .is_some_and(|colour| !is_hex_colour(colour))
+            {
                 return Err("A colour must look like #rrggbb.");
             }
             match (&node.dag, node.kind == Kind::Subdag) {

@@ -30,7 +30,10 @@ pub struct LiveDag {
 
 impl LiveDag {
     pub fn new(notifier: Box<dyn DagNotifier>) -> Self {
-        Self { state: Mutex::new((Dag::empty(), String::new())), notifier }
+        Self {
+            state: Mutex::new((Dag::empty(), String::new())),
+            notifier,
+        }
     }
 
     /// An agent replaces the DAG. The prompt stays empty until the webview recomposes it and syncs back.

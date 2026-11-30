@@ -24,7 +24,9 @@ fn main() {
             listener.set_nonblocking(true)?;
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-                axum::serve(listener, inbound::mcp_http::router(live)).await.unwrap();
+                axum::serve(listener, inbound::mcp_http::router(live))
+                    .await
+                    .unwrap();
             });
             Ok(())
         })

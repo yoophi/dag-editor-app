@@ -80,7 +80,11 @@ struct EdgeData {
     back: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bend: Option<PointData>,
-    #[serde(with = "ShapeData", default = "curve", skip_serializing_if = "is_curve")]
+    #[serde(
+        with = "ShapeData",
+        default = "curve",
+        skip_serializing_if = "is_curve"
+    )]
     shape: Shape,
 }
 

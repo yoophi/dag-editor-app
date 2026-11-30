@@ -19,20 +19,20 @@ fn tools() -> Value {
         {
             "name": "get_dag",
             "description": "Read the DAG the user currently sees in the DAG Editor desktop app, including their latest edits, \
-together with `prompt`: the execution prompt the app composed from it (steps numbered in dependency order). \
-Call this before changing the DAG and whenever you need the user's current version. \
-`prompt` is empty for a moment right after `set_dag`; read again if you need it.",
+    together with `prompt`: the execution prompt the app composed from it (steps numbered in dependency order). \
+    Call this before changing the DAG and whenever you need the user's current version. \
+    `prompt` is empty for a moment right after `set_dag`; read again if you need it.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
             "name": "set_dag",
             "description": "Replace the whole DAG shown in the DAG Editor desktop app; the canvas updates immediately and the user can keep editing it. \
-To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
-A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
-A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
-The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
-`blocks` are optional coloured rectangles drawn behind nodes to group them visually; they do not affect the order. \
-Lay nodes out left to right: about 240 apart on x, about 120 apart on y for parallel nodes. Write titles and prompts in the user's language.",
+    To change part of a DAG, call `get_dag`, edit the result and send all of it back. \
+    A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
+    A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"yes\" or \"no\". \
+    The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
+    `blocks` are optional coloured rectangles drawn behind nodes to group them visually; they do not affect the order. \
+    Lay nodes out left to right: about 240 apart on x, about 120 apart on y for parallel nodes. Write titles and prompts in the user's language.",
             "inputSchema": {
                 "type": "object",
                 "required": ["nodes", "edges"],
@@ -103,10 +103,14 @@ fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
             json!({ "dag": DocumentData::from(document), "prompt": prompt }).to_string()
         })),
         "set_dag" => {
-            let document: DocumentData =
-                serde_json::from_value(params["arguments"].clone()).map_err(|error| error.to_string())?;
+            let document: DocumentData = serde_json::from_value(params["arguments"].clone())
+                .map_err(|error| error.to_string())?;
             let document = Dag::from(document);
-            let summary = format!("ok: the editor now shows {} nodes and {} edges", document.nodes.len(), document.edges.len());
+            let summary = format!(
+                "ok: the editor now shows {} nodes and {} edges",
+                document.nodes.len(),
+                document.edges.len()
+            );
             live.replace(document)?;
             Ok(summary)
         }
@@ -133,13 +137,19 @@ fn rpc(live: &LiveDag, req: &Value) -> Option<Value> {
             json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
         }
         method => {
-            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("method not found: {method}") } }));
+            return Some(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("method not found: {method}") } }),
+            );
         }
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-async fn mcp(State(live): State<Arc<LiveDag>>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
+async fn mcp(
+    State(live): State<Arc<LiveDag>>,
+    headers: HeaderMap,
+    Json(req): Json<Value>,
+) -> Response {
     // browsers always send Origin on cross-site POSTs and agents never do: keeps web pages from writing here
     if headers.contains_key("origin") {
         return StatusCode::FORBIDDEN.into_response();
@@ -185,9 +195,21 @@ mod tests {
         let init = rpc(&live, &json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
         assert!(rpc(&live, &json!({ "method": "notifications/initialized" })).is_none());
-        assert_eq!(rpc(&live, &json!({ "id": 1, "method": "tools/list" })).unwrap()["result"]["tools"].as_array().unwrap().len(), 2);
-        assert_eq!(rpc(&live, &json!({ "id": 2, "method": "nope" })).unwrap()["error"]["code"], -32601);
-        assert_eq!(read(&live), json!({ "dag": { "version": 1, "nodes": [], "edges": [] }, "prompt": "" }));
+        assert_eq!(
+            rpc(&live, &json!({ "id": 1, "method": "tools/list" })).unwrap()["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            rpc(&live, &json!({ "id": 2, "method": "nope" })).unwrap()["error"]["code"],
+            -32601
+        );
+        assert_eq!(
+            read(&live),
+            json!({ "dag": { "version": 1, "nodes": [], "edges": [] }, "prompt": "" })
+        );
 
         let loop_dag = json!({
             "nodes": [
@@ -202,9 +224,21 @@ mod tests {
         assert_eq!(tool(&live, "set_dag", loop_dag.clone())["isError"], false);
         assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
         let shown = read(&live);
-        assert_eq!((shown["dag"]["nodes"][1]["kind"].as_str(), shown["dag"]["edges"][1]["back"].as_bool()), (Some("condition"), Some(true)));
+        assert_eq!(
+            (
+                shown["dag"]["nodes"][1]["kind"].as_str(),
+                shown["dag"]["edges"][1]["back"].as_bool()
+            ),
+            (Some("condition"), Some(true))
+        );
         // a curved line stays out of the output, any other shape is kept
-        assert_eq!((&shown["dag"]["edges"][0]["shape"], shown["dag"]["edges"][1].get("shape")), (&json!("step"), None));
+        assert_eq!(
+            (
+                &shown["dag"]["edges"][0]["shape"],
+                shown["dag"]["edges"][1].get("shape")
+            ),
+            (&json!("step"), None)
+        );
 
         // the webview syncs the user's edit and the composed prompt back; agents then read both
         let mut edited: DocumentData = serde_json::from_value(shown["dag"].clone()).unwrap();
@@ -213,9 +247,16 @@ mod tests {
             dag.nodes[0].title = "사용자가 고친 제목".into();
             dag
         });
-        live.sync(Dag::from(edited), "## 1. 사용자가 고친 제목".into()).unwrap();
+        live.sync(Dag::from(edited), "## 1. 사용자가 고친 제목".into())
+            .unwrap();
         let shown = read(&live);
-        assert_eq!((shown["dag"]["nodes"][0]["title"].as_str(), shown["prompt"].as_str()), (Some("사용자가 고친 제목"), Some("## 1. 사용자가 고친 제목")));
+        assert_eq!(
+            (
+                shown["dag"]["nodes"][0]["title"].as_str(),
+                shown["prompt"].as_str()
+            ),
+            (Some("사용자가 고친 제목"), Some("## 1. 사용자가 고친 제목"))
+        );
 
         // rejected input changes nothing and notifies nobody
         let cyclic = json!({
@@ -223,9 +264,15 @@ mod tests {
             "edges": [{ "source": "a", "target": "b" }, { "source": "b", "target": "a" }]
         });
         assert_eq!(tool(&live, "set_dag", cyclic)["isError"], true);
-        assert_eq!(tool(&live, "set_dag", json!({ "nodes": "nope" }))["isError"], true);
+        assert_eq!(
+            tool(&live, "set_dag", json!({ "nodes": "nope" }))["isError"],
+            true
+        );
         assert_eq!(tool(&live, "nope", json!({}))["isError"], true);
         assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
-        assert_eq!(read(&live)["dag"]["nodes"][0]["title"], "사용자가 고친 제목");
+        assert_eq!(
+            read(&live)["dag"]["nodes"][0]["title"],
+            "사용자가 고친 제목"
+        );
     }
 }
