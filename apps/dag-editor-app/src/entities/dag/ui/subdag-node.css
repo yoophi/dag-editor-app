@@ -26,3 +26,24 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
+
+/* expanded: the frame grows to hold the steps where the user placed them */
+.subdag-node[data-expanded="true"] { width: auto; }
+.subdag-inside { position: relative; margin-top: 10px; }
+.subdag-inside svg { position: absolute; inset: 0; overflow: visible; }
+.subdag-inside polyline { fill: none; stroke: #7d8aa8; stroke-width: 1.5; }
+.subdag-inside polyline[data-back="true"] { stroke-dasharray: 5 4; }
+.subdag-inside marker path { fill: #7d8aa8; }
+.subdag-inside span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: 0 8px;
+  border: 1px solid #1a192b;
+  border-radius: 3px;
+  background: #fff;
+  text-align: center;
+}
+.subdag-inside span[data-kind="condition"] { border-color: #b7791f; border-radius: 50% / 50%; background: #fdf3d7; }
+.subdag-inside span[data-kind="subdag"] { border-color: #5b6f9c; background: #eef1f9; }

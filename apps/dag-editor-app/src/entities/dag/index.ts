@@ -3,7 +3,7 @@ export { alignNodes, boxOf, distributeNodes, snapToGuides, stepRoute, type Align
 export { BendEdge } from "./ui/bend-edge";
 export { BlockNode } from "./ui/block-node";
 export { ConditionNode } from "./ui/condition-node";
-export { SubdagNode } from "./ui/subdag-node";
+export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
   boundary, branchLabels, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
   templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape,
