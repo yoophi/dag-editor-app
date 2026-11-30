@@ -148,6 +148,14 @@ if __name__ == "__main__":
                 options.set_capability("tauri:options", {"application": str(Path("target/debug/prompt-dag").resolve())})
                 with webdriver.Remote(command_executor="http://127.0.0.1:4444", options=options) as driver:
                     exercise_window(driver, path)
-                    exercise_run(driver, "http://127.0.0.1:17438/mcp")
+                    try:
+                        exercise_run(driver, "http://127.0.0.1:17438/mcp")
+                    except Exception:
+                        print("Run view at failure:", driver.execute_script("""
+                            return {text: document.body.innerText,
+                                nodes: [...document.querySelectorAll('.react-flow__node')].map(n =>
+                                  [n.dataset.id, getComputedStyle(n).visibility, n.textContent])};
+                        """), flush=True)
+                        raise
             finally:
                 server.terminate()
