@@ -1,4 +1,5 @@
 mod document_data;
+pub mod templates;
 pub use document_data::DocumentData;
 
 use crate::{

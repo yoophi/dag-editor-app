@@ -1,0 +1,71 @@
+# Ralph 루프
+version: 2
+nodes:
+- id: load
+  title: 계획·진행 기록 읽기
+  prompt: 작업 목록(PRD)과 진행 기록 파일을 읽는다. 이전 반복의 기억에 기대지 않고 파일에 적힌 상태만 믿는다.
+  x: 0
+  "y": 240
+- id: pick
+  title: 다음 작업 하나 선택
+  prompt: 완료되지 않은 작업 중 우선순위가 가장 높은 것 하나만 고른다. 한 반복에서 여러 작업을 묶지 않는다.
+  x: 240
+  "y": 240
+- id: implement
+  title: 구현
+  prompt: 고른 작업만 구현한다. 되돌아온 경우에는 직전 검증 실패를 고친다.
+  x: 480
+  "y": 28
+- id: verify
+  title: 검증
+  prompt: 타입 검사, 린트, 테스트를 실행한다.
+  x: 720
+  "y": 28
+- id: passed
+  kind: condition
+  title: 검증 통과?
+  prompt: 실패가 하나도 없는지 판단한다.
+  x: 960
+  "y": 0
+- id: commit
+  title: 커밋·기록 갱신
+  prompt: 변경을 커밋하고, 작업 목록에서 해당 작업을 완료로 표시하고, 다음 반복이 알아야 할 점을 진행 기록에 덧붙인다.
+  x: 1220
+  "y": 28
+- id: done
+  kind: condition
+  title: 남은 작업이 없는가?
+  prompt: 작업 목록의 모든 항목이 완료로 표시됐는지 판단한다.
+  x: 1460
+  "y": 0
+- id: finish
+  title: 완료 선언
+  prompt: 모든 작업이 끝났음을 알리는 완료 신호(<promise>COMPLETE</promise>)를 출력하고 멈춘다.
+  x: 1720
+  "y": 28
+edges:
+- source: load
+  target: pick
+- source: pick
+  target: implement
+- source: implement
+  target: verify
+- source: verify
+  target: passed
+- source: passed
+  target: commit
+  branch: then
+- source: passed
+  target: implement
+  branch: else
+  back: true
+  maxLoops: 3
+- source: commit
+  target: done
+- source: done
+  target: finish
+  branch: then
+- source: done
+  target: load
+  branch: else
+  back: true

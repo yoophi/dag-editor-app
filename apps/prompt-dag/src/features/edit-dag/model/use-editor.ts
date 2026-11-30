@@ -4,11 +4,12 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, fromDag, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
-  templates, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
+  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, paint, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
+  starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind,
 } from "../../../entities/dag";
 
-const initial = fromDag(templates["기능 구현 (병렬 합류)"]);
+const initial = fromDag(starter);
+const blank: Dag = { version: 2, nodes: [], edges: [] };
 
 export function useEditor() {
   const flow = useReactFlow<DagNode, DagEdge>();
@@ -35,6 +36,14 @@ export function useEditor() {
   const [linked, setLinked] = useState(false);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // the starter until the app's template files are read; outside the app (a browser) it stays that way
+  const [templates, setTemplates] = useState<Record<string, Dag>>({ [starterName]: starter, "빈 문서": blank });
+  useEffect(() => {
+    if (!isTauri()) return;
+    listTemplates()
+      .then((list) => setTemplates({ ...Object.fromEntries(list.map(({ name, document }) => [name, document])), "빈 문서": blank }))
+      .catch((cause: unknown) => setError(String(cause)));
+  }, []);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -359,7 +368,8 @@ export function useEditor() {
       nodes: nodes.filter((node) => node.selected),
       edges: edges.filter((edge) => edge.selected),
     }),
-    createFrom: (template: string) => { if (canReplace()) replace(templates[template], null); },
+    templateNames: Object.keys(templates),
+    createFrom: (template: string) => { if (templates[template] && canReplace()) replace(templates[template], null); },
     open: () => {
       if (canReplace()) void runFileAction(async () => {
         const opened = await openDocument();

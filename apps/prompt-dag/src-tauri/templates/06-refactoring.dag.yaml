@@ -1,0 +1,30 @@
+# 리팩터링 (직렬)
+version: 2
+nodes:
+- id: pin
+  title: 현재 동작 고정
+  prompt: 바꾸려는 코드의 현재 동작을 테스트로 고정한다.
+  x: 0
+  "y": 0
+- id: reshape
+  title: 구조 변경
+  prompt: 동작을 바꾸지 않고 구조만 바꾼다. 한 번에 한 가지씩 옮긴다.
+  x: 240
+  "y": 0
+- id: check
+  title: 동작 확인
+  prompt: 고정해 둔 테스트가 그대로 통과하는지 확인한다.
+  x: 480
+  "y": 0
+- id: clean
+  title: 정리
+  prompt: 쓰이지 않게 된 코드와 임시 코드를 지운다.
+  x: 720
+  "y": 0
+edges:
+- source: pin
+  target: reshape
+- source: reshape
+  target: check
+- source: check
+  target: clean

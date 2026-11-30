@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength, templates } from "../../../entities/dag";
+import { BendEdge, BlockNode, ConditionNode, ContextNode, SubdagNode, SubdagsExpanded, promptFormats, type PromptFormat, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import "./editor-page.css";
 
@@ -112,7 +112,7 @@ export function EditorPage() {
             onChange={(event) => editor.createFrom(event.target.value)}
           >
             <option value="" disabled>템플릿에서 새로 만들기</option>
-            {Object.keys(templates).map((name) => <option key={name}>{name}</option>)}
+            {editor.templateNames.map((name) => <option key={name}>{name}</option>)}
           </select>
           <button type="button" disabled={editor.pending} onClick={editor.open}><FolderOpen size={16} /> 열기</button>
           <button type="button" disabled={editor.pending} onClick={editor.save}><Save size={16} /> 저장</button>

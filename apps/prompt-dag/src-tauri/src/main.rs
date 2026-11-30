@@ -34,7 +34,8 @@ fn main() {
             inbound::open_dag,
             inbound::save_dag,
             inbound::live_dag,
-            inbound::sync_dag
+            inbound::sync_dag,
+            inbound::templates
         ])
         .run(tauri::generate_context!())
         .expect("failed to run PromptDAG");

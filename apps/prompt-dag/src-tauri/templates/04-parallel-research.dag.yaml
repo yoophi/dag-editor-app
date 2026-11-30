@@ -1,0 +1,48 @@
+# 병렬 조사 후 종합 (팬아웃)
+version: 2
+nodes:
+- id: question
+  title: 질문 정의
+  prompt: 답해야 할 질문과 답의 형태를 한 문단으로 정리한다.
+  x: 0
+  "y": 120
+- id: code
+  title: 코드 조사
+  prompt: 관련 모듈과 호출 흐름을 읽고 근거가 되는 파일과 줄을 모은다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.
+  x: 260
+  "y": 0
+- id: docs
+  title: 문서 조사
+  prompt: README, 설계 문서, 이슈에서 관련 결정과 제약을 찾는다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.
+  x: 260
+  "y": 120
+- id: history
+  title: 변경 이력 조사
+  prompt: git 이력에서 해당 영역이 왜 지금 모습이 됐는지 확인한다. 다른 조사와 독립적이므로 병렬로 진행해도 된다.
+  x: 260
+  "y": 240
+- id: synthesize
+  title: 종합
+  prompt: 세 조사의 결과를 맞춰 보고, 서로 어긋나는 부분은 근거가 더 강한 쪽을 택한다.
+  x: 520
+  "y": 120
+- id: answer
+  title: 답변 작성
+  prompt: 결론을 먼저 쓰고 근거와 확인하지 못한 점을 덧붙인다.
+  x: 760
+  "y": 120
+edges:
+- source: question
+  target: code
+- source: question
+  target: docs
+- source: question
+  target: history
+- source: code
+  target: synthesize
+- source: docs
+  target: synthesize
+- source: history
+  target: synthesize
+- source: synthesize
+  target: answer
