@@ -1,4 +1,4 @@
-import { Background, Controls, MarkerType, Panel, ReactFlow, ViewportPortal } from "@xyflow/react";
+import { Background, Controls, MarkerType, Panel, ReactFlow, SelectionMode, ViewportPortal } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
@@ -12,6 +12,8 @@ import "./editor-page.css";
 
 const edgeOptions = { markerEnd: { type: MarkerType.ArrowClosed } };
 const deleteKeys = ["Backspace", "Delete"];
+// dragging on empty canvas draws a selection box, so panning moves to the middle button, scrolling, or Space + drag
+const panButtons = [1];
 const nodeTypes = { condition: ConditionNode, block: BlockNode, subdag: SubdagNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
@@ -100,6 +102,10 @@ export function EditorPage() {
             edgeTypes={edgeTypes}
             defaultEdgeOptions={edgeOptions}
             deleteKeyCode={deleteKeys}
+            selectionOnDrag
+            selectionMode={SelectionMode.Partial}
+            panOnDrag={panButtons}
+            panOnScroll
             onEdgeContextMenu={(event, edge) => {
               event.preventDefault();
               setEdgeMenu({ id: edge.id, x: event.clientX, y: event.clientY });
