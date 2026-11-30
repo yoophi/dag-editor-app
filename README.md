@@ -84,9 +84,20 @@ claude plugin install prompt-dag@prompt-dag --scope user
 
 이 저장소 안에서는 설치하지 않아도 된다. `.mcp.json`과 `.claude/skills/prompt-dag`가 이미 들어 있다.
 
-### Codex와 그 밖의 에이전트
+### Codex
 
-MCP 서버만 연결하면 된다. 지침은 서버가 내려준다.
+PromptDAG 앱을 실행한 뒤 Codex CLI에서 플러그인을 설치한다.
+
+```sh
+codex plugin marketplace add yoophi/prompt-dag
+codex plugin add prompt-dag@prompt-dag
+```
+
+새 Codex 세션에서 “PromptDAG의 현재 계획을 읽어 줘”라고 하면 서버 지침에 따라 `get_instructions`와 `get_dag`를 호출한다.
+
+### MCP 직접 연결
+
+Codex에서 MCP 서버를 직접 등록하려면 다음 설정을 사용한다. 플러그인 설치와 직접 등록 중 하나를 고른다.
 
 ```toml
 # ~/.codex/config.toml

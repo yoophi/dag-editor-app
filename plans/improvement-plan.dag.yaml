@@ -335,6 +335,8 @@ nodes:
   prompt: |-
     Codex에서 실제로 연결해 본다: `~/.codex/config.toml`의 `mcp_servers`로 붙는지, 서버 `instructions`가 전달되는지. 되면 `.agents/plugins/marketplace.json`과 `plugins/codex`를 추가해 한 번에 설치되게 한다.
     완료 조건: Codex에서 `get_dag`가 호출되고 설치 명령이 README에 있다.
+    결과: Codex CLI에서 직접 MCP 등록과 설치된 플러그인 양쪽으로 get_instructions와 get_dag를 호출했다.
+  status: done
   title: Codex 플러그인과 연결 확인
   x: 960.0
   "y": 650.0
