@@ -11,11 +11,12 @@ export const SubdagsExpanded = createContext(false);
  * A sub DAG on the canvas, in one of two modes: a box with an icon, its title and a one-line summary,
  * or a frame with its steps and their lines drawn inside. Either way it is edited by opening it.
  */
-export function SubdagNode({ data, selected }: NodeProps<DagNode>) {
+export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
   const expanded = useContext(SubdagsExpanded);
   return (
     <div className="subdag-node" data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
       <Handle type="target" position={Position.Left} />
+      <span className="node-id">{id}</span>
       <Workflow size={18} aria-hidden="true" />
       <div>
         <strong>{data.label}</strong>

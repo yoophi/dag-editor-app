@@ -27,7 +27,8 @@ type Link = { source: string; target: string; branch?: Branch; back?: boolean; b
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
 /** A `locked` block holds the nodes on it: they move with it and cannot be picked one by one. */
 type Block = { id: string; title: string; color: string; x: number; y: number; width: number; height: number; locked?: boolean };
-export type Dag = { version: 2; nodes: Step[]; edges: Link[]; blocks?: Block[] };
+/** `serial` is the highest number ever given out in a `T-n` id, so a deleted step's id is never handed to another. */
+export type Dag = { version: 2; nodes: Step[]; edges: Link[]; blocks?: Block[]; serial?: number };
 
 export const maxNodes = 1_000;
 export const maxTitleLength = 160;
@@ -61,12 +62,23 @@ export function holds(block: { x: number; y: number; width: number; height: numb
   return point.x >= block.x && point.x <= block.x + block.width && point.y >= block.y && point.y <= block.y + block.height;
 }
 
-/**
- * Applies a node's own background colour. A plain task is React Flow's default node, coloured through its style;
- * the other kinds draw themselves and read the colour from their data.
- */
-export function paint(node: DagNode): DagNode {
-  return { ...node, style: node.type === undefined && node.data.color ? { background: node.data.color } : undefined };
+/** The highest `T-n` number in use anywhere in a DAG, sub DAGs included, or the one its `serial` remembers. */
+export function lastSerial(dag: Dag): number {
+  return Math.max(dag.serial ?? 0, ...dag.nodes.map((node) => Math.max(
+    Number(/^T-(\d+)$/.exec(node.id)?.[1] ?? 0), node.dag ? lastSerial(node.dag) : 0,
+  )));
+}
+
+/** Gives a node another id, carrying its lines along. Null when the id is empty, too long or already taken. */
+export function renameNode(dag: Dag, from: string, to: string): Dag | null {
+  if (to === from) return dag;
+  if (!to.trim() || to.length > 128 || isGhost(to) || dag.nodes.some((node) => node.id === to)) return null;
+  const moved = (id: string) => id === from ? to : id;
+  return {
+    ...dag,
+    nodes: dag.nodes.map((node) => ({ ...node, id: moved(node.id) })),
+    edges: dag.edges.map((edge) => ({ ...edge, source: moved(edge.source), target: moved(edge.target) })),
+  };
 }
 
 export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
@@ -80,9 +92,9 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       height: block.height,
       zIndex: -1,
       data: { label: block.title, prompt: "", color: block.color, locked: block.locked },
-    })), ...dag.nodes.map((node) => paint({
+    })), ...dag.nodes.map((node): DagNode => ({
       id: node.id,
-      type: node.kind === "condition" || node.kind === "subdag" || node.kind === "context" ? node.kind : undefined,
+      type: node.kind ?? "task",
       position: { x: node.x, y: node.y },
       data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color, thenDown: node.thenDown },
       sourcePosition: Position.Right,
@@ -241,6 +253,7 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
       .map((other) => numbers.get(other.id)!);
     seen.parallel ||= together.length > 0;
     return {
+      id: node.id,
       number: numbers.get(node.id)!,
       label: node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "",
       title: node.title,
@@ -266,7 +279,7 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
 
 /** One step of the prompt, worked out once and then written in whichever format is asked for. */
 type Item = {
-  number: string; label: string; title: string; requires: string[]; together: string[]; guides: string[];
+  id: string; number: string; label: string; title: string; requires: string[]; together: string[]; guides: string[];
   prompt: string; branches: string[]; inner: Item[];
 };
 
@@ -280,7 +293,8 @@ const indent = (text: string, by: string) => text.split("\n").map((line) => line
 const writers: Record<PromptFormat, { step: (item: Item, depth: number) => string; guide: (title: string, text: string) => string; wrap: (intro: string[], guides: string[], steps: string[]) => string }> = {
   markdown: {
     step: (item, depth) => [
-      `${"#".repeat(Math.min(6, depth + 2))} ${item.number}. ${item.label}${item.title}`,
+      // the number is the order, the id in brackets is the step's name: it stays when lines change
+      `${"#".repeat(Math.min(6, depth + 2))} ${item.number}. [${item.id}] ${item.label}${item.title}`,
       item.requires.length > 0 ? `선행 작업: ${item.requires.join(", ")}` : "",
       item.together.length > 0 ? `병렬 진행 가능: ${item.together.join(", ").replace(", 외", " 외")}` : "",
       item.guides.length > 0 ? `참고 컨텍스트: ${item.guides.join(", ")}` : "",
@@ -293,7 +307,7 @@ const writers: Record<PromptFormat, { step: (item: Item, depth: number) => strin
   },
   xml: {
     step: (item, depth) => [
-      `<task id="${item.number}" title="${escape(item.label + item.title)}"` +
+      `<task id="${item.number}" ref="${escape(item.id)}" title="${escape(item.label + item.title)}"` +
         (item.requires.length > 0 ? ` requires="${escape(item.requires.join(", "))}"` : "") +
         (item.together.length > 0 ? ` parallel="${escape(item.together.join(", ").replace(", 외", " 외"))}"` : "") +
         (item.guides.length > 0 ? ` context="${escape(item.guides.join(", "))}"` : "") + ">",
@@ -311,7 +325,7 @@ const writers: Record<PromptFormat, { step: (item: Item, depth: number) => strin
   },
   checklist: {
     step: (item) => [
-      `- [ ] ${item.number}. ${item.label}${item.title}`,
+      `- [ ] ${item.number}. [${item.id}] ${item.label}${item.title}`,
       ...[
         item.requires.length > 0 ? `선행 작업: ${item.requires.join(", ")}` : "",
         item.together.length > 0 ? `병렬 진행 가능: ${item.together.join(", ").replace(", 외", " 외")}` : "",

@@ -14,6 +14,8 @@ pub struct Dag {
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub blocks: Vec<Block>,
+    /// The highest number ever given out in a `T-n` node id, so a deleted node's id is never handed to another.
+    pub serial: Option<u32>,
 }
 
 /// A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order.
@@ -98,6 +100,7 @@ impl Dag {
             nodes: Vec::new(),
             edges: Vec::new(),
             blocks: Vec::new(),
+            serial: None,
         }
     }
 

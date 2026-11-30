@@ -138,7 +138,7 @@ fn tools() -> Value {
                 "type": "object",
                 "required": ["title"],
                 "properties": {
-                    "id": { "type": "string", "description": "Optional; one is made up when omitted and returned." },
+                    "id": { "type": "string", "description": "Optional; the next free `T-n` is given when omitted, and returned." },
                     "title": { "type": "string" },
                     "prompt": { "type": "string" },
                     "kind": { "enum": ["task", "condition", "context"], "description": "Defaults to task." },
@@ -235,11 +235,21 @@ fn call(live: &LiveDag, params: &Value) -> Result<String, String> {
                 .as_object_mut()
                 .and_then(|fields| fields.remove("branch"));
             if node.get("id").is_none() {
-                let taken = |id: &str| nodes.iter().any(|other| other["id"] == id);
-                let free = (nodes.len() + 1..)
-                    .map(|number| format!("node-{number}"))
-                    .find(|id| !taken(id));
-                node["id"] = json!(free);
+                // the next T-n: one past the highest in use or ever given out, so an id is never reused
+                let used = nodes
+                    .iter()
+                    .filter_map(|other| {
+                        other["id"]
+                            .as_str()?
+                            .strip_prefix("T-")?
+                            .parse::<u64>()
+                            .ok()
+                    })
+                    .max()
+                    .unwrap_or(0);
+                let next = used.max(document["serial"].as_u64().unwrap_or(0)) + 1;
+                node["id"] = json!(format!("T-{next}"));
+                document["serial"] = json!(next);
             }
             // left unplaced, it goes to the right of the node it follows, or of everything
             let anchor = after
@@ -559,12 +569,12 @@ mod tests {
             "add_node",
             json!({ "title": "검증", "after": "ok", "branch": "then" }),
         );
-        assert_eq!(added["content"][0]["text"], "ok: added node \"node-3\"");
+        assert_eq!(added["content"][0]["text"], "ok: added node \"T-1\"");
         assert_eq!(
             tool(
                 &live,
                 "update_node",
-                json!({ "id": "node-3", "prompt": "테스트를 돌린다" })
+                json!({ "id": "T-1", "prompt": "테스트를 돌린다" })
             )["isError"],
             false
         );
@@ -579,19 +589,15 @@ mod tests {
         );
         assert_eq!(
             after["nodes"][2],
-            json!({ "id": "node-3", "kind": "task", "title": "검증", "prompt": "테스트를 돌린다", "x": 480.0, "y": 0.0 })
+            json!({ "id": "T-1", "kind": "task", "title": "검증", "prompt": "테스트를 돌린다", "x": 480.0, "y": 0.0 })
         );
         assert_eq!(
             after["edges"][2],
-            json!({ "source": "ok", "target": "node-3", "branch": "then" })
+            json!({ "source": "ok", "target": "T-1", "branch": "then" })
         );
         // a change that would break the DAG is refused whole
         assert_eq!(
-            tool(
-                &live,
-                "connect",
-                json!({ "source": "node-3", "target": "do" })
-            )["isError"],
+            tool(&live, "connect", json!({ "source": "T-1", "target": "do" }))["isError"],
             true
         );
         assert_eq!(
@@ -604,9 +610,18 @@ mod tests {
         );
         assert_eq!(read(&live)["dag"], after);
         assert_eq!(
-            tool(&live, "remove", json!({ "node": "node-3" }))["content"][0]["text"],
+            tool(&live, "remove", json!({ "node": "T-1" }))["content"][0]["text"],
             "ok: removed 1 nodes and 1 lines"
         );
-        assert_eq!(read(&live)["dag"], before);
+        // the node is gone, but its number is remembered: the next one made will be T-2
+        let end = read(&live)["dag"].clone();
+        assert_eq!(
+            (&end["nodes"], &end["edges"], &end["serial"]),
+            (&before["nodes"], &before["edges"], &json!(1))
+        );
+        assert_eq!(
+            tool(&live, "add_node", json!({ "title": "다음" }))["content"][0]["text"],
+            "ok: added node \"T-2\""
+        );
     }
 }

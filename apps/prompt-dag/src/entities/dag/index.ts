@@ -3,9 +3,10 @@ export { alignNodes, boxOf, distributeNodes, snapToGuides, stepRoute, type Align
 export { BendEdge } from "./ui/bend-edge";
 export { BlockNode } from "./ui/block-node";
 export { ConditionNode } from "./ui/condition-node";
+export { TaskNode } from "./ui/task-node";
 export { ContextNode } from "./ui/context-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
-  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, paint, promptFormats, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
   starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat,
 } from "./model/document";
