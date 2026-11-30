@@ -4,6 +4,9 @@ version = "0.1.0"
 description = "Draw agentic coding prompts as a DAG and compose the prompt to run"
 edition = "2021"
 
+[features]
+window-e2e = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

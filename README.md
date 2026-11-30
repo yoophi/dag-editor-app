@@ -189,6 +189,6 @@ pnpm test     # vitest와 cargo test
 pnpm build
 ```
 
-`scripts/smoke.sh`는 앱을 실제로 빌드해 띄우고, MCP로 캔버스를 바꾼 뒤 창이 합성한 프롬프트가 돌아오는지 확인한다. 창이 뜨고, 변경을 받고, 프롬프트를 만드는 경로 전체를 본다. 다른 포트(`PROMPT_DAG_MCP_ADDR`, 기본 `127.0.0.1:7439`)를 쓰므로 앱이 켜져 있어도 돌릴 수 있다. 저장·열기 대화상자, 우클릭 메뉴, 드래그 선택처럼 창을 직접 눌러야 하는 것은 자동화돼 있지 않다.
+`scripts/smoke.sh`는 앱을 실제로 빌드해 띄우고, MCP로 캔버스를 바꾼 뒤 창이 합성한 프롬프트가 돌아오는지 확인한다. 창이 뜨고, 변경을 받고, 프롬프트를 만드는 경로 전체를 본다. 다른 포트(`PROMPT_DAG_MCP_ADDR`, 기본 `127.0.0.1:7439`)를 쓰므로 앱이 켜져 있어도 돌릴 수 있다. Linux CI의 `scripts/window-clicks.py`는 가상 디스플레이에서 실제 창을 띄우고 `tauri-driver`로 노드 우클릭, 상태 변경, 드래그 선택을 확인한다. 저장 버튼으로 YAML을 쓴 뒤 빈 문서로 전환하고 다시 열어 노드와 선, 재저장한 파일까지 비교한다. 네이티브 파일 선택은 `window-e2e` 기능으로 빌드할 때만 환경변수 `PROMPT_DAG_E2E_DOCUMENT`의 임시 경로를 사용할 수 있다.
 
 CI는 PR마다 같은 명령과 `cargo fmt --check`, `cargo clippy -D warnings`, 스모크 테스트를 돌린다.
