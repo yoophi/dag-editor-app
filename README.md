@@ -71,6 +71,14 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 
 브라우저 페이지가 쓰지 못하도록 `Origin` 헤더가 붙은 요청은 거부한다.
 
+### 에이전트 스킬
+
+`skills/prompt-dag/SKILL.md`에 에이전트가 이 도구들을 쓰는 지침이 있다(언제 먼저 읽는지, 노드와 분기를 어떻게 쓰는지, 배치 규칙). 이 저장소에서는 `.claude/skills/prompt-dag` 심볼릭 링크로 바로 켜진다. 다른 프로젝트에서 쓰려면 전역으로 연결한다.
+
+```sh
+ln -s "$PWD/skills/prompt-dag" ~/.claude/skills/prompt-dag
+```
+
 ## 문서 형식
 
 기본은 YAML(`.dag.yaml`)이고, 파일 이름이 `.json`이면 같은 구조를 JSON으로 읽고 쓴다.
