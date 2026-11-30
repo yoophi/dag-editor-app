@@ -62,6 +62,8 @@ pub struct Node {
     pub color: Option<String>,
     /// A condition turned for a vertical stack: then leaves at the bottom, else on the right.
     pub then_down: bool,
+    /// Already finished: the prompt tells the agent to skip it.
+    pub done: bool,
 }
 
 #[derive(Debug, PartialEq)]

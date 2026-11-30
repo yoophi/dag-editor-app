@@ -306,6 +306,13 @@ export function useEditor() {
           edges: [{ ...toDag([], [edge]).edges[0], branch: kind === "condition" ? (edge.sourceHandle as Branch | null) ?? "then" : undefined }],
         }).edges[0]));
     },
+    /** Marks a step finished or not. With the node in a selection, the whole selection follows. */
+    setDone: (id: string, done: boolean) => setNodes((current) => {
+      const withSelection = current.find((node) => node.id === id)?.selected;
+      return current.map((node) => (node.id === id || (withSelection && node.selected)) && node.type !== "block" && node.type !== "context" && !isGhost(node.id)
+        ? { ...node, data: { ...node.data, done: done || undefined } }
+        : node);
+    }),
     /** Gives the selected node another id. False when the id is empty or already taken. */
     renameSelected: (to: string) => {
       const from = nodes.find((node) => node.selected)?.id;

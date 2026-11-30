@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { Workflow } from "lucide-react";
+import { Check, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
 import { ends, sizes, summarize, type Dag, type DagNode } from "../model/document";
 import "./subdag-node.css";
@@ -14,9 +14,10 @@ export const SubdagsExpanded = createContext(false);
 export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
   const expanded = useContext(SubdagsExpanded);
   return (
-    <div className="subdag-node" data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
+    <div className="subdag-node" data-done={!!data.done} data-selected={selected} data-expanded={expanded} style={{ background: data.color }}>
       <Handle type="target" position={Position.Left} />
       <span className="node-id">{id}</span>
+      {data.done && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
       <Workflow size={18} aria-hidden="true" />
       <div>
         <strong>{data.label}</strong>
