@@ -1,9 +1,10 @@
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Handle, type NodeProps } from "@xyflow/react";
 import { Check, Play, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
 import { ends, sizes, summarize, type Dag, type DagNode } from "../model/document";
 import { NodeFailure } from "./run-report";
 import { useNeighbourColor } from "./hovered";
+import { useStackedSides } from "./stacked";
 import "./subdag-node.css";
 
 /** A view setting for the whole canvas: true draws every sub DAG with its steps inside, false as a summary. */
@@ -16,9 +17,10 @@ export const SubdagsExpanded = createContext(false);
 export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
   const hoverColor = useNeighbourColor(id);
   const expanded = useContext(SubdagsExpanded);
+  const sides = useStackedSides(id);
   return (
     <div className="subdag-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} style={{ background: hoverColor ?? data.color }}>
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={sides.target} />
       <NodeFailure id={id} />
       <span className="node-id">{id}</span>
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
@@ -28,7 +30,7 @@ export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
         <strong>{data.label}</strong>
         {expanded && data.dag ? <Inside dag={data.dag} /> : <p>{data.dag ? summarize(data.dag) : "비어 있음"}</p>}
       </div>
-      <Handle type="source" position={Position.Right} />
+      <Handle type="source" position={sides.source} />
     </div>
   );
 }

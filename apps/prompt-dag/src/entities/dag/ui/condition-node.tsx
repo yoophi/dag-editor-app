@@ -4,6 +4,7 @@ import { Check, Play } from "lucide-react";
 import { branchLabels, type DagNode } from "../model/document";
 import { NodeFailure } from "./run-report";
 import { useNeighbourColor } from "./hovered";
+import { useStackedSides } from "./stacked";
 import "./condition-node.css";
 
 /**
@@ -12,6 +13,7 @@ import "./condition-node.css";
  */
 export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
   const hoverColor = useNeighbourColor(id);
+  const sides = useStackedSides(id, false);
   const [right, bottom] = data.thenDown ? (["else", "then"] as const) : (["then", "else"] as const);
   // React Flow only notices a handle that moved when told to look again
   const refresh = useUpdateNodeInternals();
@@ -26,7 +28,7 @@ export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
       {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}
       <span className="condition-node-title">{data.label}</span>
-      <Handle type="target" position={Position.Left} />
+      <Handle type="target" position={sides.target} />
       <Handle type="source" id={right} position={Position.Right} />
       <Handle type="source" id={bottom} position={Position.Bottom} />
       <span className="condition-node-branch" data-side="right">{branchLabels[right]}</span>

@@ -60,3 +60,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* a connection point grows under the pointer, and while a line being drawn is over it, so it is easy to hit */
+.react-flow__handle { transition: width .1s, height .1s; }
+.react-flow__handle:hover, .react-flow__handle.connectingto { width: 14px; height: 14px; }
