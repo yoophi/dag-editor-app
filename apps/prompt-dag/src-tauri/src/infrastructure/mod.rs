@@ -378,6 +378,28 @@ mod tests {
     }
 
     #[test]
+    fn only_a_sub_dag_repeats_over_items() {
+        let looped = parse(
+            r#"{"version":2,"nodes":[{"id":"g","kind":"subdag","each":"열린 이슈","title":"이슈마다","x":0,"y":0,"dag":{"nodes":[{"id":"a","title":"A","x":0,"y":0}],"edges":[]}}],"edges":[]}"#,
+        );
+        assert!(looped.validate().is_ok());
+        assert!(serde_json::to_string(&DocumentData::from(&looped))
+            .unwrap()
+            .contains(r#""each":"열린 이슈""#));
+        for node in [
+            r#"{"id":"t","title":"T","each":"이슈","x":0,"y":0}"#,
+            r#"{"id":"g","kind":"subdag","each":" ","title":"G","x":0,"y":0,"dag":{"nodes":[],"edges":[]}}"#,
+        ] {
+            assert!(
+                parse(&format!(r#"{{"version":2,"nodes":[{node}],"edges":[]}}"#))
+                    .validate()
+                    .is_err(),
+                "{node}"
+            );
+        }
+    }
+
+    #[test]
     fn a_note_round_trips_but_takes_no_lines() {
         let note = r#"{"id":"n","kind":"note","title":"메모","prompt":"사람용","x":0,"y":0}"#;
         let alone = parse(&format!(

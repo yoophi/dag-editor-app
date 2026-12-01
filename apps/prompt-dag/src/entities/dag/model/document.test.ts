@@ -330,3 +330,27 @@ test("a note is for people only: the prompt, the canvas round trip and a stack l
   expect(typeof stacked).not.toBe("string");
   expect((stacked as Dag).nodes[1]).toEqual(dag.nodes[1]);
 });
+
+test("a sub DAG with each repeats its steps for every item, after the step that fetched them", () => {
+  const dag: Dag = {
+    version: 2,
+    nodes: [
+      node("fetch", "github issue 가져오기"),
+      node("each", "이슈마다", {
+        kind: "subdag", each: "가져온 이슈", prompt: "",
+        dag: {
+          version: 2,
+          nodes: [node("changes", "open code review 결과가 request change인가?", { kind: "condition" }), node("comment", "댓글 달기")],
+          edges: [{ source: "changes", target: "comment", branch: "then" }],
+        },
+      }),
+    ],
+    edges: [{ source: "fetch", target: "each" }],
+  };
+  const prompt = composePrompt(dag);
+  expect(prompt).toContain("## 2. [each] 반복: 이슈마다");
+  expect(prompt).toContain("가져온 이슈 각각에 대해 안쪽 작업(2.1부터)을 처음부터 끝까지 반복한다.");
+  expect(prompt).toContain("### 2.2. [comment] 댓글 달기");
+  expect(prompt).toContain("반복은 대상의 항목마다");
+  expect(toDag(fromDag(dag).nodes, fromDag(dag).edges).nodes[1].each).toBe("가져온 이슈");
+});

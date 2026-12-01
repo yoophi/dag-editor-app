@@ -467,14 +467,20 @@ export function useEditor() {
       // a new line takes the shape the others share
       edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
     }).edges[0], current)),
-    addNode: (kind?: "condition" | "context" | "note") => {
+    addNode: (kind?: "condition" | "context" | "note" | "loop") => {
       if (runLock.current || nodes.length >= maxNodes) return;
       const offset = (nodes.length % 8) * 24; // keeps consecutive new nodes from stacking exactly
       const position = flow.screenToFlowPosition({ x: window.innerWidth / 2 - 200 + offset, y: window.innerHeight / 2 + offset });
       setSerial(serial + 1);
       setNodes((current) => [
         ...current.map((node) => ({ ...node, selected: false })),
-        { ...fromDag({ version: 2, nodes: [{ id: `T-${serial + 1}`, kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : kind === "note" ? "노트" : "새 작업", prompt: "", ...position }], edges: [] }).nodes[0], selected: true },
+        { ...fromDag({ version: 2, nodes: [{
+          id: `T-${serial + 1}`, prompt: "", ...position,
+          // a loop is a sub DAG that repeats: it starts empty, to be filled by opening it
+          ...(kind === "loop"
+            ? { kind: "subdag", title: "반복", each: "항목", dag: { version: 2, nodes: [], edges: [] } }
+            : { kind, title: kind === "condition" ? "조건?" : kind === "context" ? "컨텍스트" : kind === "note" ? "노트" : "새 작업" }),
+        }], edges: [] }).nodes[0], selected: true },
       ]);
     },
     removeSelected: () => !runLock.current && void flow.deleteElements({

@@ -70,6 +70,8 @@ pub struct Node {
     pub y: f64,
     /// The nested DAG of a `Kind::Subdag` node, shown as one box.
     pub dag: Option<Dag>,
+    /// What a sub DAG repeats over ("each open issue"): its steps run once for every item.
+    pub each: Option<String>,
     /// The node's own background, `#rrggbb`.
     pub color: Option<String>,
     /// A condition turned for a vertical stack: then leaves at the bottom, else on the right.
@@ -190,6 +192,13 @@ impl Dag {
                 .is_some_and(|colour| !is_hex_colour(colour))
             {
                 return Err("A colour must look like #rrggbb.");
+            }
+            if node.each.as_deref().is_some_and(|each| {
+                node.kind != Kind::Subdag
+                    || each.trim().is_empty()
+                    || each.chars().count() > MAX_TITLE_LENGTH
+            }) {
+                return Err("Only a sub DAG repeats, over items named in at most 160 characters.");
             }
             match (&node.dag, node.kind == Kind::Subdag) {
                 (Some(dag), true) => dag.validate_at(depth + 1)?,

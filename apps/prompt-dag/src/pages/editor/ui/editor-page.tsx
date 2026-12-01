@@ -9,7 +9,7 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
@@ -144,6 +144,7 @@ export function EditorPage() {
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("condition")}><GitFork size={16} /> 조건 추가</Button>
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("context")}><StickyNote size={16} /> 컨텍스트 추가</Button>
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("note")}><MessageSquareText size={16} /> 노트 추가</Button>
+          <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("loop")} title="항목마다 안쪽 작업을 반복하는 묶음"><Repeat size={16} /> 반복 추가</Button>
           <Button variant="outline" type="button" disabled={editor.locked} onClick={editor.removeSelected} title="선택 항목 삭제 (Delete)"><Trash2 size={16} /> 삭제</Button>
         </div>
       </header>
@@ -404,6 +405,18 @@ export function EditorPage() {
                     <Button variant="outline" type="button" onClick={() => editor.enter(editor.selected!.id)} title="이 서브 DAG를 별도 화면에서 열기 (더블클릭)"><Package size={16} /> {editor.locked ? "열기" : "편집"}</Button>
                     <Button variant="outline" type="button" disabled={editor.locked} onClick={editor.unfoldSelected} title="묶음을 풀어 안의 노드를 캔버스에 되돌림"><PackageOpen size={16} /> 묶음 풀기</Button>
                   </div>
+                ) : null}
+                {editor.selected.type === "subdag" ? (
+                  <label>
+                    반복 대상
+                    <Input
+                      disabled={editor.locked}
+                      value={editor.selected.data.each ?? ""}
+                      maxLength={maxTitleLength}
+                      placeholder="비우면 한 번만 수행하는 묶음 (예: 열린 이슈)"
+                      onChange={(event) => editor.updateSelected({ each: event.target.value || undefined })}
+                    />
+                  </label>
                 ) : (
                   <label>
                     유형

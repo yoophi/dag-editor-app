@@ -1,7 +1,7 @@
 import { Position, type Edge, type Node } from "@xyflow/react";
 
 /** A step, or a background block (`type: "block"`) that only carries a label and a colour. */
-export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; thenDown?: boolean; status?: Status }>;
+export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; each?: string; thenDown?: boolean; status?: Status }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
@@ -17,13 +17,14 @@ export type Kind = "task" | "condition" | "subdag" | "context" | "note";
 export type Status = "doing" | "done";
 export const statusLabels: Record<Status, string> = { doing: "진행 중", done: "완료" };
 /**
- * A `subdag` step carries a nested DAG in `dag` and is drawn as one box.
+ * A `subdag` step carries a nested DAG in `dag` and is drawn as one box. With `each` it is a loop: its steps run once
+ * for every item `each` names ("열린 이슈", or "가져온 이슈" after a step that fetches them).
  * `status` says how far a step is: under way (`doing`) or finished (`done`); left out, it is still to do.
  * `thenDown` turns a condition for a vertical stack: 참 leaves at the bottom and 거짓 on the right.
  * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
  * A `note` is a remark for whoever looks at the canvas: it has no lines and nothing of it reaches the prompt.
  */
-type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; color?: string; thenDown?: boolean; status?: Status };
+type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; each?: string; color?: string; thenDown?: boolean; status?: Status };
 /**
  * `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it.
  * `maxLoops` caps how often that loop may be taken before the agent must stop and report.
@@ -54,7 +55,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
       id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" || node.type === "note" ? node.type : undefined,
-      dag: node.data.dag, color: node.data.color, thenDown: node.data.thenDown || undefined, status: node.data.status, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
+      dag: node.data.dag, each: node.type === "subdag" ? node.data.each?.trim() || undefined : undefined, color: node.data.color, thenDown: node.data.thenDown || undefined, status: node.data.status, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
       source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape, maxLoops: data?.maxLoops,
@@ -101,7 +102,7 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       id: node.id,
       type: node.kind ?? "task",
       position: { x: node.x, y: node.y },
-      data: { label: node.title, prompt: node.prompt, dag: node.dag, color: node.color, thenDown: node.thenDown, status: node.status },
+      data: { label: node.title, prompt: node.prompt, dag: node.dag, each: node.each, color: node.color, thenDown: node.thenDown, status: node.status },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
       // held by a locked block: clicks fall through to the block, which carries the node along
@@ -271,7 +272,7 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
       id: node.id,
       status: node.status,
       number: numbers.get(node.id)!,
-      label: node.kind === "condition" ? "조건: " : node.kind === "subdag" ? "묶음: " : "",
+      label: node.kind === "condition" ? "조건: " : node.each ? "반복: " : node.kind === "subdag" ? "묶음: " : "",
       title: node.title,
       requires: dag.edges
         .filter((edge) => edge.target === node.id && !edge.back)
@@ -283,7 +284,11 @@ function composeSteps(whole: Dag, prefix: string, seen: Seen): Item[] {
       // what a finished step says is no longer an instruction
       prompt: node.status === "done" ? "이미 끝난 작업이다. 건너뛴다."
         // a step under way keeps its instruction: the agent picks it up where it was left
-        : [node.status === "doing" ? "진행 중인 작업이다. 한 것을 확인하고 이어서 끝낸다." : "", node.prompt.trim()].filter(Boolean).join("\n\n"),
+        : [
+          node.status === "doing" ? "진행 중인 작업이다. 한 것을 확인하고 이어서 끝낸다." : "",
+          node.each ? `${node.each} 각각에 대해 안쪽 작업(${numbers.get(node.id)}.1부터)을 처음부터 끝까지 반복한다.` : "",
+          node.prompt.trim(),
+        ].filter(Boolean).join("\n\n"),
       branches: dag.edges
         .filter((edge) => edge.source === node.id && edge.branch)
         .sort((a, b) => b.branch!.localeCompare(a.branch!) || position.get(a.target)! - position.get(b.target)!)
@@ -375,6 +380,7 @@ export function composePrompt(whole: Dag, format: PromptFormat = "markdown") {
         : []),
       ...(seen.back ? ["돌아가는 분기가 있으면 해당 조건을 만족할 때까지 그 구간을 반복합니다."] : []),
       ...(dag.nodes.some((node) => node.dag) ? ["묶음은 그 안의 작업(1.1, 1.2처럼 번호가 붙은 것)이 모두 끝나야 끝난 것입니다."] : []),
+      ...(dag.nodes.some((node) => node.each) ? ["반복은 대상의 항목마다 안쪽 작업을 한 번씩 모두 수행해야 끝난 것입니다."] : []),
     ],
     contexts(dag).map((node) => writer.guide(node.title, node.prompt.trim())),
     steps.map((item) => writer.step(item, 0)),

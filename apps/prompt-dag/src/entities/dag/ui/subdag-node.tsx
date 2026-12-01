@@ -1,5 +1,5 @@
 import { Handle, type NodeProps } from "@xyflow/react";
-import { Check, Play, Workflow } from "lucide-react";
+import { Check, Play, Repeat, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
 import { ends, sizes, summarize, type Dag, type DagNode } from "../model/document";
 import { NodeFailure } from "./run-report";
@@ -16,18 +16,20 @@ export const SubdagsExpanded = createContext(false);
  */
 export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
   const hoverColor = useNeighbourColor(id);
-  const expanded = useContext(SubdagsExpanded);
+  // a loop always shows the steps it repeats, on its own background, whatever the canvas setting
+  const expanded = useContext(SubdagsExpanded) || Boolean(data.each);
   const sides = useStackedSides(id);
   return (
-    <div className="subdag-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} style={{ background: hoverColor ?? data.color }}>
+    <div className="subdag-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected} data-expanded={expanded} data-loop={Boolean(data.each)} style={{ background: hoverColor ?? data.color }}>
       <Handle type="target" position={sides.target} />
       <NodeFailure id={id} />
       <span className="node-id">{id}</span>
       {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
       {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}
-      <Workflow size={18} aria-hidden="true" />
+      {data.each ? <Repeat size={18} aria-label="반복" /> : <Workflow size={18} aria-hidden="true" />}
       <div>
         <strong>{data.label}</strong>
+        {data.each && <em className="subdag-each">{data.each} 각각</em>}
         {expanded && data.dag ? <Inside dag={data.dag} /> : <p>{data.dag ? summarize(data.dag) : "비어 있음"}</p>}
       </div>
       <Handle type="source" position={sides.source} />

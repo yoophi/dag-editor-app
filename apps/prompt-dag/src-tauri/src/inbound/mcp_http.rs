@@ -76,6 +76,7 @@ fn tools() -> Value {
                                 "id": { "type": "string", "description": "Unique within the DAG." },
                                 "kind": { "enum": ["task", "condition", "subdag", "context", "note"], "description": "Defaults to task. A note is a remark for the user on the canvas only: it takes no lines and never reaches the prompt." },
                                 "dag": { "type": "object", "description": "subdag only: the nested DAG, an object with its own `nodes` and `edges` in this same shape. Inner positions are relative to this node." },
+                                "each": { "type": "string", "description": "subdag only: what it repeats over, e.g. \"each open GitHub issue\" or, after a step that fetches them, \"each fetched issue\". The inner steps then run once for every item." },
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
                                 "prompt": { "type": "string", "description": "What the agent should do in this step; for a condition, how to decide." },
                                 "color": { "type": "string", "description": "The node's own background, #rrggbb. Omit for the default." },
