@@ -11,6 +11,7 @@ export PROMPT_DAG_MCP_ADDR="${PROMPT_DAG_MCP_ADDR:-127.0.0.1:7439}"
 URL="http://$PROMPT_DAG_MCP_ADDR/mcp"
 
 pnpm --filter @yoophi/prompt-dag tauri build --debug --no-bundle
+python3 scripts/agent-worker-smoke.py target/debug/prompt-dag
 
 target/debug/prompt-dag &
 APP=$!

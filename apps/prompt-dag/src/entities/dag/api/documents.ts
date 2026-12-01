@@ -23,6 +23,10 @@ export function syncDocument(document: Dag, prompts: Record<string, string>, pat
   return invoke<void>("sync_dag", { document, prompts, path, revision });
 }
 
+export function switchDocument(document: Dag, prompts: Record<string, string>, path: string | null, revision: number, previousDocumentId: string) {
+  return invoke<number>("switch_dag", { document, prompts, path, revision, previousDocumentId });
+}
+
 /** Calls back whenever a coding agent replaces the DAG over MCP. Resolves to the function that stops listening. */
 export function onAgentDocument(apply: (change: AgentDocument) => void) {
   return getCurrentWebviewWindow().listen<AgentDocument>("dag", (event) => apply(event.payload));

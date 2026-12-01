@@ -13,6 +13,7 @@ import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye,
 import { useEffect, useMemo, useState } from "react";
 import { CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
+import { AgentPanel } from "./agent-panel";
 import "./editor-page.css";
 
 const edgeOptions = { markerEnd: { type: MarkerType.ArrowClosed } };
@@ -51,7 +52,7 @@ const edgeShapes = [
 export function EditorPage() {
   const editor = useEditor();
   const [copied, setCopied] = useState(false);
-  const [tab, setTab] = useState<"inspector" | "prompt">("inspector");
+  const [tab, setTab] = useState<"inspector" | "prompt" | "agent">("inspector");
   const [format, setFormat] = useState<PromptFormat>("markdown");
   // picking something on the canvas brings its inspector forward
   const selectedId = editor.selected?.id;
@@ -362,7 +363,9 @@ export function EditorPage() {
           <div className="editor-tabs" role="tablist" aria-label="사이드바">
             <Button variant="ghost" type="button" role="tab" aria-selected={tab === "inspector"} onClick={() => setTab("inspector")}>인스펙터</Button>
             <Button variant="ghost" type="button" role="tab" aria-selected={tab === "prompt"} onClick={() => setTab("prompt")}>실행 프롬프트</Button>
+            <Button variant="ghost" type="button" role="tab" aria-selected={tab === "agent"} onClick={() => setTab("agent")}>에이전트</Button>
           </div>
+          <AgentPanel key={editor.dag.documentId} editor={editor} visible={tab === "agent"} />
           {tab === "inspector" && (
           <section role="tabpanel" aria-label="선택한 작업">
             <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트", note: "선택한 노트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>

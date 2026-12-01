@@ -24,7 +24,7 @@ mod protocol;
 
 /// What every client is told on connecting. Short, because some clients show it with every tool.
 const INSTRUCTIONS: &str = "PromptDAG shows the work plan the user is drawing as a DAG in its desktop app. \
-Choose your window first: list_windows to identify the user's document, or open_window for your own new plan. \
+If the user supplied a documentId, send that UUID on all document calls. Use the top-level version from get_dag as expectedVersion when editing. Otherwise choose your window first: list_windows to identify the user's document, or open_window for your own new plan. \
 Use its ID as window on every subsequent call. Call get_instructions before reading or changing that DAG. \
 Use these tools when the user asks to show, plan or update work as a DAG, or to carry out the plan on the canvas.";
 
@@ -213,11 +213,22 @@ fn tools() -> Value {
     let list = tools.as_array_mut().unwrap();
     for tool in list.iter_mut() {
         tool["inputSchema"]["properties"]["window"] = json!({
-            "type": "string", "description": "Window ID from list_windows or open_window. Required when multiple windows are open."
+            "type": "string", "description": "Window ID from list_windows or open_window. Use to identify a window when documentId is unavailable or ambiguous."
         });
+        tool["inputSchema"]["properties"]["documentId"] = json!({
+            "type":"string", "description":"Persistent root document UUID. Resolves its currently open window."
+        });
+        if matches!(
+            tool["name"].as_str(),
+            Some("set_dag" | "add_node" | "update_node" | "remove" | "connect")
+        ) {
+            tool["inputSchema"]["properties"]["expectedVersion"] = json!({
+                "type":"integer", "minimum":0, "description":"Pass the top-level version from the latest get_dag. Required when editing by documentId."
+            });
+        }
     }
     for (name, description) in [
-        ("list_windows", "List open document windows with their id, title, path (null if unsaved), and top-level nodeCount."),
+        ("list_windows", "List open document windows with their id, documentId, title, path (null if unsaved), and top-level nodeCount."),
         ("open_window", "Open a new document window for your own plan. Returns an object with its id. Use that id as window in every subsequent call."),
         ("close_all_windows", "Ask every document window to close. A window with unsaved changes asks the user first and stays open if they decline; call list_windows afterwards to see what remains. On macOS the app keeps running, elsewhere closing the last window quits it."),
     ] {
@@ -240,8 +251,16 @@ struct WindowTools {
     shell: Box<dyn WindowShell>,
 }
 
-fn call(server: &WindowTools, params: &Value) -> Result<String, String> {
+fn call(server: &WindowTools, params: &Value, request: Option<&str>) -> Result<String, String> {
     let name = params["name"].as_str().unwrap_or("");
+    if request.is_some()
+        && matches!(
+            name,
+            "list_windows" | "open_window" | "close_all_windows" | "focus_window"
+        )
+    {
+        return Err("이 요청은 연결된 문서에서만 사용할 수 있습니다.".into());
+    }
     match name {
         "list_windows" => {
             let windows: Vec<_> = server
@@ -252,7 +271,7 @@ fn call(server: &WindowTools, params: &Value) -> Result<String, String> {
                     live.read(|state| {
                         json!({
                             "title": crate::document_window_title(&id), "id": id,
-                            "path": state.path, "nodeCount": state.dag.nodes.len()
+                            "path": state.path, "documentId": state.dag.document_id, "nodeCount": state.dag.nodes.len()
                         })
                     })
                 })
@@ -283,18 +302,63 @@ fn call(server: &WindowTools, params: &Value) -> Result<String, String> {
         _ => {}
     }
     let mut arguments = params["arguments"].clone();
-    let requested = arguments
-        .as_object_mut()
-        .and_then(|obj| obj.remove("window"));
-    let id = requested
+    let fields = arguments.as_object_mut();
+    let (window, document, expected) = match fields {
+        Some(fields) => (
+            fields.remove("window"),
+            fields.remove("documentId"),
+            fields.remove("expectedVersion"),
+        ),
+        None => (None, None, None),
+    };
+    let window = window
         .as_ref()
-        .map(|value| value.as_str().ok_or("window must be a string"))
+        .map(|v| v.as_str().ok_or("window must be a string"))
         .transpose()?;
-    let live = server.windows.resolve(id)?;
-    document_call(&live, name, &arguments)
+    let document = document
+        .as_ref()
+        .map(|v| v.as_str().ok_or("documentId must be a UUID"))
+        .transpose()?;
+    let version = expected
+        .as_ref()
+        .map(|v| {
+            v.as_u64()
+                .ok_or("expectedVersion must be an unsigned integer")
+        })
+        .transpose()?;
+    if document.is_some()
+        && version.is_none()
+        && matches!(
+            name,
+            "set_dag" | "add_node" | "update_node" | "remove" | "connect"
+        )
+    {
+        return Err(
+            "documentId로 편집하려면 get_dag의 최상위 version을 expectedVersion으로 보내세요."
+                .into(),
+        );
+    }
+    server.windows.with_target(window, document, |_, live| {
+        if let Some(request) = request {
+            let authorized = live.requests.status().is_some_and(|s| {
+                s.request_id == request
+                    && Some(s.document_id.as_str()) == document
+                    && s.state == crate::application::agent_requests::RequestPhase::Running
+            });
+            if !authorized {
+                return Err("실행이 종료되었거나 연결된 문서가 바뀌었습니다.".into());
+            }
+        }
+        document_call(live, name, &arguments, version)
+    })
 }
 
-fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String, String> {
+fn document_call(
+    live: &LiveDag,
+    name: &str,
+    arguments: &Value,
+    version: Option<u64>,
+) -> Result<String, String> {
     match name {
         "get_dag" => {
             let format = arguments["format"].as_str().unwrap_or("markdown");
@@ -303,7 +367,7 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
             }
             Ok(live.read(|state| {
                 let prompt = state.prompts.get(format).map_or("", String::as_str);
-                json!({ "dag": DocumentData::from(&state.dag), "prompt": prompt, "runState": state.run }).to_string()
+                json!({ "dag": DocumentData::from(&state.dag), "version":state.version, "prompt": prompt, "runState": state.run }).to_string()
             }))
         }
         "set_run_mode" => {
@@ -327,11 +391,11 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
                 document.nodes.len(),
                 document.edges.len()
             );
-            live.replace(document)?;
+            live.edit_at(version, false, |_| Ok(document))?;
             Ok(summary)
         }
         "get_instructions" => Ok(guide().to_owned()),
-        "add_node" => edit(live, false, |document| {
+        "add_node" => edit(live, version, false, |document| {
             let mut node = arguments.clone();
             let nodes = document["nodes"].as_array().cloned().unwrap_or_default();
             let after = node
@@ -364,11 +428,12 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
             let rightmost = nodes
                 .iter()
                 .max_by(|a, b| a["x"].as_f64().partial_cmp(&b["x"].as_f64()).unwrap());
-            if let (Some(beside), Some(fields)) = (anchor.or(rightmost), node.as_object_mut()) {
-                fields
-                    .entry("x")
-                    .or_insert(json!(beside["x"].as_f64().unwrap_or(0.0) + 240.0));
-                fields.entry("y").or_insert(beside["y"].clone());
+            if let Some(fields) = node.as_object_mut() {
+                let beside = anchor.or(rightmost);
+                let x = beside.map_or(0.0, |n| n["x"].as_f64().unwrap_or(0.0) + 240.0);
+                let y = beside.and_then(|n| n["y"].as_f64()).unwrap_or(0.0);
+                fields.entry("x").or_insert(json!(x));
+                fields.entry("y").or_insert(json!(y));
             }
             let id = node["id"].clone();
             push(document, "nodes", node);
@@ -385,7 +450,7 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
             let status_only = arguments.as_object().is_some_and(|fields| {
                 fields.len() == 2 && fields.contains_key("id") && fields.contains_key("status")
             });
-            edit(live, status_only, |document| {
+            edit(live, version, status_only, |document| {
                 let id = &arguments["id"];
                 let node = document["nodes"]
                     .as_array_mut()
@@ -397,14 +462,14 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
                 Ok(format!("ok: updated node {id}"))
             })
         }
-        "connect" => edit(live, false, |document| {
+        "connect" => edit(live, version, false, |document| {
             push(document, "edges", arguments.clone());
             Ok(format!(
                 "ok: connected {} to {}",
                 arguments["source"], arguments["target"]
             ))
         }),
-        "remove" => edit(live, false, |document| {
+        "remove" => edit(live, version, false, |document| {
             let (node, source, target) = (
                 &arguments["node"],
                 &arguments["source"],
@@ -444,11 +509,12 @@ fn document_call(live: &LiveDag, name: &str, arguments: &Value) -> Result<String
 /// A change that leaves the DAG invalid is refused and nothing moves.
 fn edit(
     live: &LiveDag,
+    version: Option<u64>,
     status_only: bool,
     change: impl FnOnce(&mut Value) -> Result<String, String>,
 ) -> Result<String, String> {
     let mut summary = String::new();
-    live.edit(status_only, |current| {
+    live.edit_at(version, status_only, |current| {
         let mut document =
             serde_json::to_value(DocumentData::from(current)).map_err(|error| error.to_string())?;
         summary = change(&mut document)?;
@@ -476,7 +542,7 @@ fn count(document: &Value, list: &str) -> usize {
 }
 
 /// One JSON-RPC message in, one out. `None` for notifications.
-fn rpc(live: &WindowTools, req: &Value, modern: bool) -> Option<Value> {
+fn rpc(live: &WindowTools, req: &Value, modern: bool, request: Option<&str>) -> Option<Value> {
     let id = req.get("id")?;
     let method = req["method"].as_str().unwrap_or("");
     let server_info = json!({ "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") });
@@ -495,7 +561,7 @@ fn rpc(live: &WindowTools, req: &Value, modern: bool) -> Option<Value> {
         "ping" if !modern => json!({}),
         "tools/list" => json!({ "tools": tools() }),
         "tools/call" => {
-            let (text, is_error) = match call(live, &req["params"]) {
+            let (text, is_error) = match call(live, &req["params"], request) {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
@@ -523,6 +589,24 @@ async fn mcp(
     headers: HeaderMap,
     Json(req): Json<Value>,
 ) -> Response {
+    mcp_response(&live, headers, req, None)
+}
+
+async fn agent_mcp(
+    State(live): State<Arc<WindowTools>>,
+    axum::extract::Path(request): axum::extract::Path<String>,
+    headers: HeaderMap,
+    Json(req): Json<Value>,
+) -> Response {
+    mcp_response(&live, headers, req, Some(&request))
+}
+
+fn mcp_response(
+    live: &WindowTools,
+    headers: HeaderMap,
+    req: Value,
+    request: Option<&str>,
+) -> Response {
     // browsers always send Origin on cross-site POSTs and agents never do: keeps web pages from writing here
     if headers.contains_key("origin") {
         return StatusCode::FORBIDDEN.into_response();
@@ -539,7 +623,7 @@ async fn mcp(
                 .into_response()
         }
     };
-    match rpc(&live, &req, modern) {
+    match rpc(live, &req, modern, request) {
         Some(res) if modern && res["error"]["code"] == -32601 => {
             (StatusCode::NOT_FOUND, Json(res)).into_response()
         }
@@ -551,6 +635,7 @@ async fn mcp(
 pub fn router(windows: Arc<DocumentWindows>, shell: impl WindowShell + 'static) -> Router {
     Router::new()
         .route("/mcp", post(mcp))
+        .route("/mcp/request/{request}", post(agent_mcp))
         .with_state(Arc::new(WindowTools {
             windows,
             shell: Box::new(shell),
@@ -564,12 +649,12 @@ mod tests {
     use super::*;
     use crate::application::DagNotifier;
 
-    static NOTIFIED: AtomicUsize = AtomicUsize::new(0);
-    struct Count;
+    #[derive(Default)]
+    struct Count(Arc<AtomicUsize>);
     impl DagNotifier for Count {
         fn run_changed(&self, _: &crate::application::RunState) {}
         fn replaced(&self, _: &Dag, _: u64) {
-            NOTIFIED.fetch_add(1, Ordering::SeqCst);
+            self.0.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -580,7 +665,7 @@ mod tests {
     }
     impl WindowShell for FakeShell {
         fn open(&self) -> Result<String, String> {
-            Ok(self.windows.register(|_| Box::new(Count)))
+            Ok(self.windows.register(|_| Box::new(Count::default())))
         }
         fn close(&self, id: &str) -> Result<(), String> {
             self.windows.remove(id);
@@ -592,9 +677,12 @@ mod tests {
         }
     }
 
-    fn server_with(focused: Arc<std::sync::Mutex<Vec<String>>>) -> WindowTools {
+    fn server_with(
+        focused: Arc<std::sync::Mutex<Vec<String>>>,
+        changes: Arc<AtomicUsize>,
+    ) -> WindowTools {
         let windows = Arc::new(DocumentWindows::default());
-        windows.register(|_| Box::new(Count));
+        windows.register(|_| Box::new(Count(changes)));
         let shell = FakeShell {
             windows: windows.clone(),
             focused,
@@ -606,13 +694,13 @@ mod tests {
     }
 
     fn server() -> WindowTools {
-        server_with(Default::default())
+        server_with(Default::default(), Default::default())
     }
 
     #[test]
     fn closes_every_window_and_focuses_only_known_ones() {
         let focused = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let live = server_with(focused.clone());
+        let live = server_with(focused.clone(), Default::default());
         tool(&live, "open_window", json!({}));
         let result = tool(&live, "focus_window", json!({"window":"w-2"}));
         assert_eq!(result["isError"], false, "{result}");
@@ -625,7 +713,7 @@ mod tests {
     }
 
     fn rpc(live: &WindowTools, req: &Value) -> Option<Value> {
-        super::rpc(live, req, false)
+        super::rpc(live, req, false, None)
     }
 
     fn tool(live: &WindowTools, name: &str, arguments: Value) -> Value {
@@ -742,6 +830,64 @@ mod tests {
     }
 
     #[test]
+    fn uuid_edits_follow_the_file_and_require_the_version_read_from_it() {
+        let server = server();
+        let first = server.windows.get("w-1").unwrap();
+        let mut a = Dag::empty();
+        a.ensure_document_id();
+        let id = a.document_id.clone().unwrap();
+        first.sync(a.clone(), Default::default(), None, 0).unwrap();
+        let prior_version = first.read(|s| s.version);
+        let mut b = Dag::empty();
+        b.ensure_document_id();
+        first
+            .switch_document(&id, b.clone(), Default::default(), None, 0)
+            .unwrap();
+        let read = || {
+            call(
+                &server,
+                &json!({"name":"get_dag","arguments":{"documentId":id}}),
+                None,
+            )
+        };
+        assert!(read().is_err());
+        let new_window = server.shell.open().unwrap();
+        let second = server.windows.get(&new_window).unwrap();
+        second.sync(a.clone(), Default::default(), None, 0).unwrap();
+        let version = serde_json::from_str::<Value>(&read().unwrap()).unwrap()["version"]
+            .as_u64()
+            .unwrap();
+        assert_ne!(version, prior_version);
+        let add = json!({"name":"add_node","arguments":{"documentId":id,"expectedVersion":version,"id":"check","title":"검증"}});
+        assert!(call(&server, &add, Some("obsolete-request")).is_err());
+        call(&server, &add, None).unwrap();
+        let stale = json!({"name":"update_node","arguments":{"documentId":id,"expectedVersion":version,"id":"check","title":"변경"}});
+        assert!(call(&server, &stale, None).is_err());
+        assert_eq!(first.read(|s| s.dag.clone()), b);
+        assert_eq!(second.read(|s| s.dag.nodes[0].title.clone()), "검증");
+        let duplicate = server.shell.open().unwrap();
+        server
+            .windows
+            .get(&duplicate)
+            .unwrap()
+            .sync(a, Default::default(), None, 0)
+            .unwrap();
+        assert!(read().is_err());
+        assert!(call(
+            &server,
+            &json!({"name":"get_dag","arguments":{"documentId":id,"window":new_window}}),
+            None
+        )
+        .is_ok());
+        assert!(call(
+            &server,
+            &json!({"name":"get_dag","arguments":{"documentId":id,"window":"w-1"}}),
+            None
+        )
+        .is_err());
+    }
+
+    #[test]
     fn closed_window_ids_never_fall_back_to_another_document() {
         let server = server();
         let second = server.shell.open().unwrap();
@@ -755,7 +901,8 @@ mod tests {
             )
             .unwrap();
         let list: Value =
-            serde_json::from_str(&call(&server, &json!({"name":"list_windows"})).unwrap()).unwrap();
+            serde_json::from_str(&call(&server, &json!({"name":"list_windows"}), None).unwrap())
+                .unwrap();
         assert_eq!(list[0]["path"], "/plans/alpha.dag.yaml");
         for name in [
             "get_dag",
@@ -901,7 +1048,8 @@ mod tests {
 
     #[test]
     fn mcp_flow() {
-        let live = server();
+        let changes = Arc::new(AtomicUsize::new(0));
+        let live = server_with(Default::default(), changes.clone());
         let init = rpc(&live, &json!({ "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } })).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
         // a revision this server does not speak is answered with the newest it does, not echoed back
@@ -940,7 +1088,7 @@ mod tests {
         );
         assert_eq!(
             read(&live),
-            json!({ "dag": { "version": 2, "nodes": [], "edges": [] }, "prompt": "", "runState":{"active":false,"branches":{},"failures":{}} })
+            json!({ "version":0,"dag": { "version": 2, "nodes": [], "edges": [] }, "prompt": "", "runState":{"active":false,"branches":{},"failures":{}} })
         );
 
         let loop_dag = json!({
@@ -954,7 +1102,7 @@ mod tests {
             ]
         });
         assert_eq!(tool(&live, "set_dag", loop_dag.clone())["isError"], false);
-        assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
         let shown = read(&live);
         assert_eq!(
             (
@@ -1018,7 +1166,7 @@ mod tests {
             true
         );
         assert_eq!(tool(&live, "nope", json!({}))["isError"], true);
-        assert_eq!(NOTIFIED.load(Ordering::SeqCst), 1);
+        assert_eq!(changes.load(Ordering::SeqCst), 1);
         assert_eq!(
             read(&live)["dag"]["nodes"][0]["title"],
             "사용자가 고친 제목"

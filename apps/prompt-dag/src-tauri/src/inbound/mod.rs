@@ -1,5 +1,6 @@
 pub mod mcp_http;
 
+use crate::application::agent_requests::RequestStatus;
 use crate::{
     application::{open_document, save_document, DocumentWindows, Prompts, RunState},
     domain::Dag,
@@ -11,7 +12,78 @@ use std::{
     sync::Arc,
 };
 use tauri::{AppHandle, Manager};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, FilePath};
+
+pub struct AgentEndpoint(pub String);
+
+#[tauri::command]
+pub fn agent_endpoint(endpoint: tauri::State<AgentEndpoint>) -> String {
+    endpoint.0.clone()
+}
+
+#[tauri::command]
+pub async fn choose_work_directory(app: AppHandle) -> Result<Option<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("작업 디렉터리 선택")
+            .blocking_pick_folder()
+            .map(|picked| picked.into_path().map_err(|error| error.to_string()))
+            .transpose()
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn copy_agent_text(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn submit_agent_request(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<Arc<DocumentWindows>>,
+    endpoint: tauri::State<AgentEndpoint>,
+    document_id: String,
+    request_id: String,
+    prompt: String,
+) -> Result<RequestStatus, String> {
+    let (live, status, worker) = windows.with_target(None, Some(&document_id), |id, live| {
+        if id != window.label() {
+            return Err("현재 창에 연결된 문서가 바뀌었습니다.".into());
+        }
+        uuid::Uuid::parse_str(&request_id).map_err(|_| "유효한 요청 ID가 필요합니다.")?;
+        let scoped_endpoint = format!("{}/request/{request_id}", endpoint.0);
+        let (status, worker) = live.enqueue(&document_id, request_id, prompt, scoped_endpoint)?;
+        Ok((live.clone(), status, worker))
+    })?;
+    if let Some(epoch) = worker {
+        let weak = Arc::downgrade(&live);
+        crate::infrastructure::agent_worker::start(
+            live.requests.clone(),
+            epoch,
+            move |epoch, job, id| {
+                weak.upgrade()
+                    .ok_or("문서 창이 닫혔습니다.")?
+                    .accept_session(epoch, job, id)
+            },
+        );
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub fn agent_request_status(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<Arc<DocumentWindows>>,
+    document_id: String,
+) -> Result<Option<RequestStatus>, String> {
+    windows.with_target(Some(window.label()), Some(&document_id), |_, live| {
+        Ok(live.requests.status())
+    })
+}
 
 #[derive(Serialize)]
 pub struct OpenedDocument {
@@ -118,9 +190,30 @@ pub fn sync_dag(
     path: Option<String>,
     revision: u64,
 ) -> Result<(), String> {
-    windows
-        .get(window.label())?
-        .sync(Dag::from(document), prompts, path, revision)
+    windows.with_target(Some(window.label()), None, |_, live| {
+        live.sync(Dag::from(document), prompts, path, revision)
+    })
+}
+
+#[tauri::command]
+pub fn switch_dag(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<Arc<DocumentWindows>>,
+    previous_document_id: String,
+    document: DocumentData,
+    prompts: Prompts,
+    path: Option<String>,
+    revision: u64,
+) -> Result<u64, String> {
+    windows.with_target(Some(window.label()), None, |_, live| {
+        live.switch_document(
+            &previous_document_id,
+            Dag::from(document),
+            prompts,
+            path,
+            revision,
+        )
+    })
 }
 
 #[tauri::command]

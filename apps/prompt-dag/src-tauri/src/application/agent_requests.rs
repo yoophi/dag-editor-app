@@ -1,0 +1,395 @@
+use crate::domain::AgentKind;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashSet,
+    sync::{Condvar, Mutex},
+    time::Duration,
+};
+
+/// Sent only over the child's private stdin. User text is never an executable argument.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct AgentJob {
+    pub request_id: String,
+    pub document_id: String,
+    pub agent: AgentKind,
+    pub directory: String,
+    pub session_id: Option<String>,
+    pub prompt: String,
+    pub endpoint: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RequestPhase {
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Uncertain,
+}
+
+/// A worker may disappear or return a truncated stream after a tool already edited the DAG.
+/// Only an explicit rejection can establish that retrying won't repeat such an edit.
+#[derive(Debug, Deserialize, Serialize)]
+pub enum RequestError {
+    Failed(String),
+    Uncertain(String),
+}
+
+impl RequestError {
+    pub fn failed(message: impl ToString) -> Self {
+        Self::Failed(message.to_string())
+    }
+
+    pub fn uncertain(message: impl ToString) -> Self {
+        Self::Uncertain(message.to_string())
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestStatus {
+    pub document_id: String,
+    pub request_id: String,
+    pub state: RequestPhase,
+    pub message: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    /// Invalidates late claims/completions when a document, workspace, or worker changes.
+    generation: u64,
+    worker_active: bool,
+    cursor: u64,
+    job: Option<AgentJob>,
+    status: Option<RequestStatus>,
+    /// Keep only delivery receipts for older requests; prompts and replies can be large.
+    seen: HashSet<(String, String)>,
+}
+
+/// One queue per live window. Only a direct submission can put work in this queue.
+/// Canvas edits advance the cursor for the observer without creating a CLI job.
+#[derive(Default)]
+pub struct AgentRequests {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+impl AgentRequests {
+    pub fn submit(&self, job: AgentJob) -> Result<(RequestStatus, Option<u64>), String> {
+        if job.request_id.is_empty() || job.prompt.trim().is_empty() {
+            return Err("요청 ID와 입력 내용이 필요합니다.".into());
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(status) = &state.status {
+            if status.document_id == job.document_id && status.request_id == job.request_id {
+                return Ok((status.clone(), None));
+            }
+            if matches!(status.state, RequestPhase::Queued | RequestPhase::Running) {
+                return Err("이 문서에서 이미 요청을 처리하고 있습니다.".into());
+            }
+        }
+        if !state
+            .seen
+            .insert((job.document_id.clone(), job.request_id.clone()))
+        {
+            return Err("이미 처리한 요청 ID입니다.".into());
+        }
+        let status = RequestStatus {
+            request_id: job.request_id.clone(),
+            document_id: job.document_id.clone(),
+            state: RequestPhase::Queued,
+            message: None,
+        };
+        state.status = Some(status.clone());
+        state.job = Some(job);
+        state.cursor += 1;
+        let start = if state.worker_active {
+            None
+        } else {
+            state.worker_active = true;
+            state.generation += 1;
+            Some(state.generation)
+        };
+        self.changed.notify_all();
+        Ok((status, start))
+    }
+
+    pub fn status(&self) -> Option<RequestStatus> {
+        self.state.lock().unwrap().status.clone()
+    }
+
+    pub fn document_changed(&self) {
+        self.state.lock().unwrap().cursor += 1;
+        self.changed.notify_all();
+    }
+
+    pub fn reset(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.generation += 1;
+        state.worker_active = false;
+        state.cursor += 1;
+        state.job = None;
+        state.status = None;
+        self.changed.notify_all();
+    }
+
+    pub fn is_current(&self, generation: u64) -> bool {
+        let state = self.state.lock().unwrap();
+        state.worker_active && state.generation == generation
+    }
+
+    pub fn is_running(&self, generation: u64, id: &str) -> bool {
+        let state = self.state.lock().unwrap();
+        state.generation == generation
+            && state
+                .status
+                .as_ref()
+                .is_some_and(|s| s.request_id == id && s.state == RequestPhase::Running)
+    }
+
+    /// Poll provides an offer; execution needs a second round trip to claim it.
+    /// A disconnected worker can see the same queued request again without executing it twice.
+    pub fn poll(
+        &self,
+        generation: u64,
+        after: u64,
+        wait: Duration,
+    ) -> Option<(u64, Option<AgentJob>)> {
+        let state = self.state.lock().unwrap();
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(state, wait, |s| {
+                s.generation == generation
+                    && s.worker_active
+                    && s.cursor == after
+                    && s.status
+                        .as_ref()
+                        .is_none_or(|r| r.state != RequestPhase::Queued)
+            })
+            .unwrap();
+        if state.generation != generation || !state.worker_active {
+            return None;
+        }
+        let job = if state
+            .status
+            .as_ref()
+            .is_some_and(|r| r.state == RequestPhase::Queued)
+        {
+            state.job.clone()
+        } else {
+            None
+        };
+        Some((state.cursor, job))
+    }
+
+    pub fn claim(&self, generation: u64, id: &str) -> Option<AgentJob> {
+        let mut state = self.state.lock().unwrap();
+        if state.generation != generation || !state.worker_active {
+            return None;
+        }
+        let status = state.status.as_mut()?;
+        if status.request_id != id || status.state != RequestPhase::Queued {
+            return None;
+        }
+        status.state = RequestPhase::Running;
+        state.cursor += 1;
+        self.changed.notify_all();
+        state.job.clone()
+    }
+
+    pub fn finish(&self, generation: u64, id: &str, result: Result<String, RequestError>) {
+        let mut state = self.state.lock().unwrap();
+        if state.generation != generation {
+            return;
+        }
+        if let Some(status) = &mut state.status {
+            if status.state != RequestPhase::Running || status.request_id != id {
+                return;
+            }
+            let (phase, message) = match result {
+                Ok(text) => (RequestPhase::Done, text),
+                Err(RequestError::Failed(error)) => (RequestPhase::Failed, error),
+                Err(RequestError::Uncertain(error)) => (RequestPhase::Uncertain, error),
+            };
+            status.state = phase;
+            status.message = Some(message);
+            state.job = None;
+            state.cursor += 1;
+            self.changed.notify_all();
+        }
+    }
+
+    /// Only an unclaimed request can safely be retried by a replacement process.
+    pub fn disconnected(&self, generation: u64, reason: String, allow_restart: bool) -> bool {
+        let mut state = self.state.lock().unwrap();
+        if state.generation != generation || !state.worker_active {
+            return false;
+        }
+        if let Some(status) = &mut state.status {
+            match status.state {
+                RequestPhase::Queued if allow_restart => return true,
+                RequestPhase::Queued => {
+                    status.state = RequestPhase::Failed;
+                    status.message = Some(reason);
+                }
+                RequestPhase::Running => {
+                    status.state = RequestPhase::Uncertain;
+                    status.message = Some(format!("워커 연결이 끊겨 실행 결과를 확인할 수 없습니다. 문서를 확인한 뒤 재시도하세요. {reason}"));
+                }
+                _ => {}
+            }
+        }
+        state.job = None;
+        state.worker_active = false;
+        state.cursor += 1;
+        self.changed.notify_all();
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        sync::{mpsc, Arc},
+        thread,
+        time::Instant,
+    };
+
+    fn job(id: &str) -> AgentJob {
+        AgentJob {
+            request_id: id.into(),
+            document_id: "doc-a".into(),
+            prompt: "검증 노드를 추가해 줘".into(),
+            agent: AgentKind::Claude,
+            directory: "/temp/target".into(),
+            session_id: None,
+            endpoint: "http://127.0.0.1:7439/mcp".into(),
+        }
+    }
+
+    #[test]
+    fn only_claimed_requests_run_and_lost_claims_are_uncertain() {
+        let requests = AgentRequests::default();
+        let (_, launch) = requests.submit(job("first")).unwrap();
+        let lease = launch.unwrap();
+        requests.document_changed();
+        let (cursor, first) = requests.poll(lease, 0, Duration::ZERO).unwrap();
+        assert_eq!(first.unwrap().request_id, "first");
+        assert!(requests.disconnected(lease, "lost".into(), true));
+        let (_, offered_again) = requests.poll(lease, cursor, Duration::ZERO).unwrap();
+        assert_eq!(offered_again.unwrap().request_id, "first");
+        assert!(requests.claim(lease, "first").is_some());
+        assert!(requests.claim(lease, "first").is_none());
+        assert!(requests.submit(job("second")).is_err());
+        assert!(requests
+            .poll(lease, cursor, Duration::ZERO)
+            .unwrap()
+            .1
+            .is_none());
+        assert!(!requests.disconnected(lease, "lost".into(), true));
+        assert_eq!(requests.status().unwrap().state, RequestPhase::Uncertain);
+        let (status, launch) = requests.submit(job("first")).unwrap();
+        assert_eq!(status.state, RequestPhase::Uncertain);
+        assert!(launch.is_none());
+        let second_lease = requests.submit(job("retry")).unwrap().1.unwrap();
+        assert_ne!(lease, second_lease);
+        assert!(requests.claim(second_lease, "retry").is_some());
+        requests.finish(second_lease, "retry", Ok("ok".into()));
+        requests.document_changed();
+        let (cursor, no_work) = requests.poll(second_lease, 0, Duration::ZERO).unwrap();
+        assert!(no_work.is_none());
+        assert!(requests
+            .poll(second_lease, cursor, Duration::ZERO)
+            .unwrap()
+            .1
+            .is_none());
+        assert!(requests.submit(job("first")).is_err());
+    }
+
+    #[test]
+    fn worker_failure_keeps_its_certainty_and_repeated_submission_does_not_execute_again() {
+        for (error, phase) in [
+            (
+                RequestError::uncertain("missing completion"),
+                RequestPhase::Uncertain,
+            ),
+            (
+                RequestError::failed("missing session"),
+                RequestPhase::Failed,
+            ),
+        ] {
+            let queue = AgentRequests::default();
+            let worker = queue.submit(job("cmd")).unwrap().1.unwrap();
+            queue.claim(worker, "cmd").unwrap();
+            queue.finish(worker, "cmd", Err(error));
+            assert_eq!(queue.status().unwrap().state, phase);
+            let (status, worker_to_start) = queue.submit(job("cmd")).unwrap();
+            assert_eq!(status.state, phase);
+            assert!(worker_to_start.is_none());
+            assert!(queue.poll(worker, 0, Duration::ZERO).unwrap().1.is_none());
+        }
+    }
+
+    #[test]
+    fn invalidating_a_binding_wakes_poll_and_discards_late_results() {
+        let requests = Arc::new(AgentRequests::default());
+        let lease = requests.submit(job("old")).unwrap().1.unwrap();
+        requests.claim(lease, "old").unwrap();
+        let (cursor, _) = requests.poll(lease, 0, Duration::ZERO).unwrap();
+        let clone = requests.clone();
+        let blocked = thread::spawn(move || clone.poll(lease, cursor, Duration::from_secs(30)));
+        requests.reset();
+        let next = requests.submit(job("new")).unwrap().1.unwrap();
+        assert!(blocked.join().unwrap().is_none());
+        assert_ne!(lease, next);
+        requests.finish(lease, "old", Ok("late reply".into()));
+        assert!(!requests.is_running(lease, "old"));
+        assert_eq!(requests.status().unwrap().request_id, "new");
+        assert_eq!(requests.status().unwrap().state, RequestPhase::Queued);
+    }
+
+    #[test]
+    fn compare_idle_fixed_and_long_poll_delivery() {
+        fn measure(long: bool) -> (u32, Duration) {
+            let queue = Arc::new(AgentRequests::default());
+            let lease = queue.submit(job("setup")).unwrap().1.unwrap();
+            queue.claim(lease, "setup").unwrap();
+            queue.finish(lease, "setup", Ok("ok".into()));
+            let (mut cursor, _) = queue.poll(lease, 0, Duration::ZERO).unwrap();
+            let copy = queue.clone();
+            let (ready, start) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                let mut empty = 0;
+                ready.send(()).unwrap();
+                loop {
+                    let wait = if long {
+                        Duration::from_secs(3)
+                    } else {
+                        Duration::ZERO
+                    };
+                    let (next, offer) = copy.poll(lease, cursor, wait).unwrap();
+                    cursor = next;
+                    if offer.is_some() {
+                        return (empty, Instant::now());
+                    }
+                    empty += 1;
+                    if !long {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                }
+            });
+            start.recv().unwrap();
+            thread::sleep(Duration::from_millis(121));
+            let submitted = Instant::now();
+            queue.submit(job("deliver")).unwrap();
+            let (empty, delivered) = worker.join().unwrap();
+            (empty, delivered.duration_since(submitted))
+        }
+        let fixed = measure(false);
+        let long = measure(true);
+        eprintln!("121ms idle, 50ms fixed cadence: {} empty replies, {:?} delivery; long poll: {} empty replies, {:?} delivery", fixed.0, fixed.1, long.0, long.1);
+        assert_eq!(long.0, 0);
+    }
+}

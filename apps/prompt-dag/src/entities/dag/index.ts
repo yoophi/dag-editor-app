@@ -1,6 +1,6 @@
 export { CanvasRun } from "./ui/run-report";
 export { emptyRun, reportFor, visibleRun } from "./model/run-state";
-export { getRunState, setRunMode, onRunState, listTemplates, liveDocument, onAgentDocument, openDocument, saveDocument, syncDocument } from "./api/documents";
+export { getRunState, setRunMode, onRunState, listTemplates, liveDocument, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument } from "./api/documents";
 export { alignNodes, boxOf, distributeNodes, snapToGuides, stepRoute, type Alignment, type Guides } from "./model/layout";
 export { BendEdge } from "./ui/bend-edge";
 export { BlockNode } from "./ui/block-node";
@@ -12,5 +12,7 @@ export { NoteNode } from "./ui/note-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
   boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, statusLabels, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
-  starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat, type Status,
+  starter, starterName, toDag, type AgentKind, type Workspace, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat, type Status,
 } from "./model/document";
+export { applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange } from "./model/document-binding";
+export { formatAgentRequest } from "./model/agent-request";

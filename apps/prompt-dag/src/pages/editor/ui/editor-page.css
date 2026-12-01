@@ -185,3 +185,18 @@ select:disabled { opacity: .45; cursor: default; }
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.editor-side .editor-agent[hidden] { display: none; }
+.editor-agent fieldset { display: grid; gap: 8px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.agent-row { display: flex; gap: 6px; }
+.agent-row input { flex: 1; min-width: 0; }
+.agent-session { display: grid; gap: 4px; }
+.agent-session span { color: var(--muted-foreground); font-weight: 600; }
+.agent-session code { overflow-wrap: anywhere; }
+.agent-session button { justify-self: start; }
+.editor-side .editor-agent [role="alert"] { color: var(--destructive); }
+.agent-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.agent-response { display: grid; gap: 5px; padding: 9px; border: 1px solid var(--border); border-radius: 6px; }
+.editor-side .agent-response p, .agent-response pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-response pre { color: var(--foreground); font: inherit; }

@@ -1,4 +1,4 @@
-use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape, Status};
+use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape, Status, Workspace};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -6,6 +6,14 @@ pub struct DocumentData {
     // left out by agents and by nested sub DAGs; the domain still rejects any other number
     #[serde(default = "current")]
     version: u8,
+    #[serde(
+        rename = "documentId",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    document_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<Workspace>,
     nodes: Vec<NodeData>,
     edges: Vec<EdgeData>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -200,6 +208,8 @@ impl From<DocumentData> for Dag {
                     locked: block.locked,
                 })
                 .collect(),
+            document_id: data.document_id,
+            workspace: data.workspace,
             serial: data.serial,
         }
     }
@@ -254,6 +264,8 @@ impl From<&Dag> for DocumentData {
                     locked: block.locked,
                 })
                 .collect(),
+            document_id: document.document_id.clone(),
+            workspace: document.workspace.clone(),
             serial: document.serial,
         }
     }
