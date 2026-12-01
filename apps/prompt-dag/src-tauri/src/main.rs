@@ -37,6 +37,35 @@ fn open_document_window(app: &AppHandle) -> tauri::Result<String> {
     Ok(id)
 }
 
+/// Lets the MCP adapter open, close and raise the app's native windows.
+struct AppWindows(AppHandle);
+
+impl AppWindows {
+    fn window(&self, id: &str) -> Result<tauri::WebviewWindow, String> {
+        self.0
+            .get_webview_window(id)
+            .ok_or_else(|| format!("Unknown window {id}"))
+    }
+}
+
+impl inbound::mcp_http::WindowShell for AppWindows {
+    fn open(&self) -> Result<String, String> {
+        open_document_window(&self.0).map_err(|error| error.to_string())
+    }
+    // close, not destroy: the webview's close handler still asks before dropping unsaved changes
+    fn close(&self, id: &str) -> Result<(), String> {
+        self.window(id)?.close().map_err(|error| error.to_string())
+    }
+    fn focus(&self, id: &str) -> Result<(), String> {
+        let window = self.window(id)?;
+        window
+            .unminimize()
+            .and_then(|_| window.show())
+            .and_then(|_| window.set_focus())
+            .map_err(|error| error.to_string())
+    }
+}
+
 const MCP_ADDR: &str = if cfg!(dev) {
     "127.0.0.1:7440"
 } else {
@@ -84,10 +113,7 @@ fn main() {
             let windows = Arc::new(DocumentWindows::default());
             app.manage(windows.clone());
             open_document_window(app.handle())?;
-            let handle = app.handle().clone();
-            let router = inbound::mcp_http::router(windows, move || {
-                open_document_window(&handle).map_err(|error| error.to_string())
-            });
+            let router = inbound::mcp_http::router(windows, AppWindows(app.handle().clone()));
 
             // bind here so a busy port fails the launch loudly instead of leaving a dead MCP endpoint
             // PROMPT_DAG_MCP_ADDR moves it, for a second copy of the app or the smoke test
@@ -109,6 +135,16 @@ fn main() {
             inbound::set_run_mode,
             inbound::templates
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run PromptDAG");
+        .build(tauri::generate_context!())
+        .expect("failed to build PromptDAG")
+        .run(|_app, _event| {
+            // macOS apps outlive their last window, so close_all_windows leaves the MCP endpoint and menu up
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = _event
+            {
+                api.prevent_exit();
+            }
+        });
 }

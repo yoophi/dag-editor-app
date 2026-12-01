@@ -135,6 +135,8 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 |---|---|
 | `list_windows` | 열린 창의 ID·제목·파일 경로·노드 수를 확인한다 |
 | `open_window` | 새 문서 창을 열고 ID를 받는다 |
+| `focus_window` | `window`로 지정한 창을 맨 앞으로 가져오고 포커스를 준다 |
+| `close_all_windows` | 열린 창을 모두 닫는다. 저장하지 않은 창은 사용자에게 먼저 묻고, 거절하면 남는다. macOS에서는 앱이 계속 실행된다 |
 | `get_instructions` | 이 도구들을 쓰는 지침 전문 |
 | `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다. `format`으로 `markdown`(기본), `xml`, `checklist`를 고른다 |
 | `set_run_mode` | `active`로 현재 창의 실행 보기를 시작하거나 끝낸다 |

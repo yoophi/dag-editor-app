@@ -11,6 +11,7 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 - 사용자의 기존 계획을 편집할 때는 `list_windows`에서 ID, 제목, 경로, 노드 수를 보고 지정한 창을 찾는다. 여러 창 중 어느 것인지 구별하기 어려우면 사용자에게 확인한다.
 - 새 계획을 독립적으로 작업할 때는 `open_window`로 내 창을 열고 반환된 `id`를 사용한다.
+- 사용자에게 특정 창을 보여 줄 때는 `focus_window`, 창을 정리하라는 요청에는 `close_all_windows`를 쓴다. 저장하지 않은 창은 사용자가 닫기를 거절할 수 있으니 이후 `list_windows`로 남은 창을 확인한다.
 - 이후 `get_instructions`, `get_dag`, `set_dag`와 부분 수정 도구를 부를 때마다 같은 ID를 인자에 넣는다(예: `{"window":"w-2"}`). 창이 하나일 때만 생략할 수 있다.
 
 ## 먼저 읽는다
