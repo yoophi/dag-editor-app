@@ -219,15 +219,25 @@ fn tools() -> Value {
     for (name, description) in [
         ("list_windows", "List open document windows with their id, title, path (null if unsaved), and top-level nodeCount."),
         ("open_window", "Open a new document window for your own plan. Returns an object with its id. Use that id as window in every subsequent call."),
+        ("close_all_windows", "Ask every document window to close. A window with unsaved changes asks the user first and stays open if they decline; call list_windows afterwards to see what remains. On macOS the app keeps running, elsewhere closing the last window quits it."),
     ] {
         list.push(json!({"name":name, "description":description, "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}));
     }
+    list.push(json!({"name":"focus_window", "description":"Bring a document window to the front and give it keyboard focus, restoring it if minimised.",
+        "inputSchema":{"type":"object","required":["window"],"properties":{"window":{"type":"string","description":"Window ID from list_windows or open_window."}},"additionalProperties":false}}));
     tools
+}
+
+/// The native windows behind the documents, which only the app can open, close or raise.
+pub trait WindowShell: Send + Sync {
+    fn open(&self) -> Result<String, String>;
+    fn close(&self, id: &str) -> Result<(), String>;
+    fn focus(&self, id: &str) -> Result<(), String>;
 }
 
 struct WindowTools {
     windows: Arc<DocumentWindows>,
-    open: Box<dyn Fn() -> Result<String, String> + Send + Sync>,
+    shell: Box<dyn WindowShell>,
 }
 
 fn call(server: &WindowTools, params: &Value) -> Result<String, String> {
@@ -249,7 +259,27 @@ fn call(server: &WindowTools, params: &Value) -> Result<String, String> {
                 .collect();
             return Ok(json!(windows).to_string());
         }
-        "open_window" => return Ok(json!({"id":(server.open)()?}).to_string()),
+        "open_window" => return Ok(json!({"id":server.shell.open()?}).to_string()),
+        "close_all_windows" => {
+            let ids: Vec<_> = server
+                .windows
+                .list()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            for id in &ids {
+                server.shell.close(id)?;
+            }
+            return Ok(json!({ "closing": ids }).to_string());
+        }
+        "focus_window" => {
+            let id = params["arguments"]["window"]
+                .as_str()
+                .ok_or("window must be a string")?;
+            server.windows.resolve(Some(id))?;
+            server.shell.focus(id)?;
+            return Ok(format!("ok: focused {id}"));
+        }
         _ => {}
     }
     let mut arguments = params["arguments"].clone();
@@ -518,15 +548,12 @@ async fn mcp(
     }
 }
 
-pub fn router(
-    windows: Arc<DocumentWindows>,
-    open: impl Fn() -> Result<String, String> + Send + Sync + 'static,
-) -> Router {
+pub fn router(windows: Arc<DocumentWindows>, shell: impl WindowShell + 'static) -> Router {
     Router::new()
         .route("/mcp", post(mcp))
         .with_state(Arc::new(WindowTools {
             windows,
-            open: Box::new(open),
+            shell: Box::new(shell),
         }))
 }
 
@@ -546,14 +573,55 @@ mod tests {
         }
     }
 
-    fn server() -> WindowTools {
+    /// Stands in for the native windows: opening registers, closing removes, focusing is recorded.
+    struct FakeShell {
+        windows: Arc<DocumentWindows>,
+        focused: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+    impl WindowShell for FakeShell {
+        fn open(&self) -> Result<String, String> {
+            Ok(self.windows.register(|_| Box::new(Count)))
+        }
+        fn close(&self, id: &str) -> Result<(), String> {
+            self.windows.remove(id);
+            Ok(())
+        }
+        fn focus(&self, id: &str) -> Result<(), String> {
+            self.focused.lock().unwrap().push(id.to_owned());
+            Ok(())
+        }
+    }
+
+    fn server_with(focused: Arc<std::sync::Mutex<Vec<String>>>) -> WindowTools {
         let windows = Arc::new(DocumentWindows::default());
         windows.register(|_| Box::new(Count));
-        let more = windows.clone();
+        let shell = FakeShell {
+            windows: windows.clone(),
+            focused,
+        };
         WindowTools {
             windows,
-            open: Box::new(move || Ok(more.register(|_| Box::new(Count)))),
+            shell: Box::new(shell),
         }
+    }
+
+    fn server() -> WindowTools {
+        server_with(Default::default())
+    }
+
+    #[test]
+    fn closes_every_window_and_focuses_only_known_ones() {
+        let focused = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let live = server_with(focused.clone());
+        tool(&live, "open_window", json!({}));
+        let result = tool(&live, "focus_window", json!({"window":"w-2"}));
+        assert_eq!(result["isError"], false, "{result}");
+        let result = tool(&live, "focus_window", json!({"window":"w-9"}));
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(*focused.lock().unwrap(), ["w-2"]);
+        let result = tool(&live, "close_all_windows", json!({}));
+        assert_eq!(result["content"][0]["text"], r#"{"closing":["w-1","w-2"]}"#);
+        assert!(live.windows.list().is_empty());
     }
 
     fn rpc(live: &WindowTools, req: &Value) -> Option<Value> {
@@ -676,7 +744,7 @@ mod tests {
     #[test]
     fn closed_window_ids_never_fall_back_to_another_document() {
         let server = server();
-        let second = (server.open)().unwrap();
+        let second = server.shell.open().unwrap();
         let first = server.windows.get("w-1").unwrap();
         first
             .sync(
@@ -725,7 +793,10 @@ mod tests {
         let other = windows.register(|_| Box::new(Silent));
         let server = WindowTools {
             windows: windows.clone(),
-            open: Box::new(|| unreachable!()),
+            shell: Box::new(FakeShell {
+                windows: windows.clone(),
+                focused: Default::default(),
+            }),
         };
         let invoke = |name, mut args: Value| {
             args["window"] = json!(&id);
@@ -849,7 +920,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            11
+            13
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]
