@@ -77,9 +77,9 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 - 사용자의 캔버스를 통째로 바꾸기 전에, 화면에 있던 것이 사용자의 작업이면 먼저 알린다. 앱에는 변경 알림과 되돌리기(Cmd+Z)가 있지만 놀라게 하지 않는 편이 낫다.
 - 도구가 `isError`를 돌려주면 DAG는 바뀌지 않은 것이다. 메시지(순환, 분기 누락, 없는 노드)를 읽고 고쳐서 다시 보낸다.
-- 도구가 없거나 연결이 실패하면 앱이 꺼져 있는 것이다. 사용자에게 앱을 켜 달라고 알린다. 연결 명령: `claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp`
+- 도구가 없거나 연결이 실패하면 앱이 실행 중인지, MCP URL이 실행 중인 앱과 맞는지 확인한다. 배포 앱은 `http://127.0.0.1:7438/mcp`, 개발 앱은 `http://127.0.0.1:7440/mcp`를 기본으로 사용한다.
 
-큰 문서를 도구 호출로 보내기 어려우면 같은 엔드포인트에 JSON-RPC로 직접 POST한다. `Origin` 헤더가 붙으면 서버가 거부한다.
+큰 문서를 도구 호출로 보내기 어려우면 연결된 앱의 엔드포인트에 JSON-RPC로 직접 POST한다. 아래 예시는 배포 앱에 연결한다. `Origin` 헤더가 붙으면 서버가 거부한다.
 
 ```sh
 curl -s http://127.0.0.1:7438/mcp -H 'Content-Type: application/json' -d @request.json

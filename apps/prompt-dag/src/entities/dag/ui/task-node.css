@@ -20,8 +20,8 @@
   padding: 0 5px;
   border: 1px solid #c9c4b4;
   border-radius: 7px;
-  color: #636958;
-  background: #faf8f0;
+  color: var(--muted-foreground);
+  background: var(--card);
   font: 600 9px/13px ui-monospace, Menlo, monospace;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -37,13 +37,13 @@
   height: 16px;
   border-radius: 50%;
   color: #fff;
-  background: #3f8f5a;
+  background: var(--success);
 }
-[data-done="true"].task-node, [data-done="true"] .condition-node-title, [data-done="true"].subdag-node strong { color: #8a8f86; text-decoration: line-through; }
+[data-done="true"].task-node, [data-done="true"] .condition-node-title, [data-done="true"].subdag-node strong { color: var(--muted-foreground); text-decoration: line-through; }
 /* a step under way: the same corner badge in blue, and a blue edge so it is found at a glance */
-.node-doing { background: #2563eb; }
-[data-status="doing"].task-node, [data-status="doing"].subdag-node { border-color: #2563eb; box-shadow: 0 0 0 2px rgb(37 99 235 / .25); }
-[data-status="doing"].condition-node polygon { stroke: #2563eb; stroke-width: 2.5; }
+.node-doing { background: var(--dag-active); }
+[data-status="doing"].task-node, [data-status="doing"].subdag-node { border-color: var(--dag-active); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dag-active) 25%, transparent); }
+[data-status="doing"].condition-node polygon { stroke: var(--dag-active); stroke-width: 2.5; }
 
 .node-failure {
   position: absolute;

@@ -19,9 +19,14 @@ flowchart LR
 Node.js 22.12 이상, pnpm 9.10, Rust와 운영체제에 맞는 Tauri 빌드 환경이 필요하다.
 
 ```sh
+git submodule update --init
 pnpm install --frozen-lockfile
 pnpm dev
 ```
+
+## 버전 정책
+
+PromptDAG 릴리스는 CalVer `YYYY.M.PATCH` 형식을 사용한다. `YYYY`는 릴리스 연도 네 자리, `M`은 앞에 0을 붙이지 않은 릴리스 월(1~12), `PATCH`는 같은 달에 릴리스할 때마다 증가하는 정수다. 예를 들어 `2026.11.2` 다음에 같은 달에 릴리스하면 `2026.11.3`이 된다.
 
 ## 조작
 
@@ -74,7 +79,7 @@ pnpm dev
 
 ## 에이전트 연결 (MCP)
 
-앱이 켜져 있는 동안 `127.0.0.1:7438`에서 MCP 서버가 돈다. 도구와 그 사용 지침을 함께 제공한다.
+앱이 켜져 있는 동안 MCP 서버가 도구와 사용 지침을 제공한다. 배포 앱은 `127.0.0.1:7438`, `pnpm dev`로 실행한 개발 앱은 `127.0.0.1:7440`을 기본으로 사용하므로 두 앱을 동시에 실행할 수 있다. `PROMPT_DAG_MCP_ADDR`로 주소를 지정하면 해당 주소를 사용한다.
 
 기존 문서를 편집할 때는 `list_windows`에서 창을 찾고, 독립된 계획을 만들 때는 `open_window`로 새 창을 연다. 이후 모든 문서 도구와 `get_instructions`에 같은 `window` ID를 보낸다. 창이 하나일 때만 ID를 생략할 수 있다.
 
@@ -87,7 +92,7 @@ claude plugin marketplace add yoophi/prompt-dag
 claude plugin install prompt-dag@prompt-dag --scope user
 ```
 
-이 저장소 안에서는 설치하지 않아도 된다. `.mcp.json`과 `.claude/skills/prompt-dag`가 이미 들어 있다.
+이 저장소 안에서는 설치하지 않아도 된다. `.mcp.json`은 개발 앱의 `7440` 포트에 연결하며, `.claude/skills/prompt-dag`가 이미 들어 있다.
 
 ### Codex
 
@@ -103,6 +108,8 @@ codex plugin add prompt-dag@prompt-dag
 ### MCP 직접 연결
 
 Codex에서 MCP 서버를 직접 등록하려면 다음 설정을 사용한다. 플러그인 설치와 직접 등록 중 하나를 고른다.
+
+아래 예시는 배포 앱에 연결한다. 개발 앱에 직접 연결할 때는 URL의 포트를 `7440`으로 바꾼다.
 
 ```toml
 # ~/.codex/config.toml
