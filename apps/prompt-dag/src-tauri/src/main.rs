@@ -9,7 +9,7 @@ use application::DocumentWindows;
 use std::sync::Arc;
 use tauri::{
     menu::{Menu, MenuItem, WINDOW_SUBMENU_ID},
-    AppHandle, Manager, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Listener, Manager, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -55,6 +55,34 @@ impl inbound::mcp_http::WindowShell for AppWindows {
     // close, not destroy: the webview's close handler still asks before dropping unsaved changes
     fn close(&self, id: &str) -> Result<(), String> {
         self.window(id)?.close().map_err(|error| error.to_string())
+    }
+    fn close_one(&self, id: &str, document: &str, confirm: bool) -> Result<String, String> {
+        let reply = format!("close-reply-{}", uuid::Uuid::new_v4());
+        let (send, recv) = std::sync::mpsc::sync_channel(1);
+        let listener = self.0.once(reply.clone(), move |event| {
+            let _ = send.send(event.payload().to_owned());
+        });
+        let result = self
+            .0
+            .emit_to(
+                tauri::EventTarget::webview_window(id),
+                "close-window",
+                serde_json::json!({"documentId":document, "reply":reply, "confirm":confirm}),
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|_| {
+                recv.recv_timeout(std::time::Duration::from_secs(5))
+                    .map_err(|_| {
+                        "Window did not acknowledge the request. Check list_windows.".into()
+                    })
+            });
+        self.0.unlisten(listener);
+        result
+    }
+    fn fit(&self, id: &str) -> Result<(), String> {
+        self.0
+            .emit_to(tauri::EventTarget::webview_window(id), "fit-view", ())
+            .map_err(|error| error.to_string())
     }
     fn focus(&self, id: &str) -> Result<(), String> {
         let window = self.window(id)?;

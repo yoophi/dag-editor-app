@@ -1,3 +1,4 @@
+import { SideHandles } from "./side-handles";
 import { Handle, type NodeProps } from "@xyflow/react";
 import { Check, Play } from "lucide-react";
 import type { DagNode } from "../model/document";
@@ -19,6 +20,7 @@ export function TaskNode({ id, data }: NodeProps<DagNode>) {
       {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}
       {data.label}
       <Handle type="source" position={sides.source} />
+      <SideHandles />
     </div>
   );
 }

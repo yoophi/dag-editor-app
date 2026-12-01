@@ -28,3 +28,22 @@
 }
 .run-edge-label[data-taken="true"] { color: white; background: #17634b; border-color: #17634b; font-weight: 700; }
 .editor .react-flow__edge g[data-taken="true"] .react-flow__edge-path { stroke: #17634b; stroke-width: 4; }
+
+.react-flow__handle.side-port { opacity: 0; pointer-events: none; }
+.react-flow__node:is(:hover, :focus-within, .selected) .side-port { opacity: 1; pointer-events: all; }
+.react-flow__handle.side-port.target { background: white; border: 1.5px solid #586879; }
+.edge-endpoint {
+  position: absolute;
+  z-index: 1002;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 2px solid #386681;
+  border-radius: 50%;
+  background: white;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: all;
+}
+.edge-endpoint:active { cursor: grabbing; }

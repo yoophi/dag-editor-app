@@ -48,3 +48,13 @@ export function setRunMode(active: boolean) {
 export function onRunState(apply: (state: RunState) => void) {
   return getCurrentWebviewWindow().listen<RunState>("run-state", (event) => apply(event.payload));
 }
+
+export type CloseWindowRequest = { documentId: string; confirm: boolean; reply: string };
+export function onCloseWindow(handle: (request: CloseWindowRequest) => void) {
+  return getCurrentWebviewWindow().listen<CloseWindowRequest>("close-window", (event) => handle(event.payload));
+}
+
+export function replyToClose(request: CloseWindowRequest, status: "closing" | "confirmation_requested" | "blocked", reason?: string) {
+  const view = getCurrentWebviewWindow();
+  return view.emit(request.reply, { window: view.label, documentId: request.documentId, status, reason });
+}

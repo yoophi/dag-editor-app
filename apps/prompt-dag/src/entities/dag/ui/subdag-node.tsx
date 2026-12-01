@@ -1,3 +1,4 @@
+import { SideHandles } from "./side-handles";
 import { Handle, type NodeProps } from "@xyflow/react";
 import { Check, Play, Repeat, Workflow } from "lucide-react";
 import { createContext, useContext } from "react";
@@ -33,6 +34,7 @@ export function SubdagNode({ id, data, selected }: NodeProps<DagNode>) {
         {expanded && data.dag ? <Inside dag={data.dag} /> : <p>{data.dag ? summarize(data.dag) : "비어 있음"}</p>}
       </div>
       <Handle type="source" position={sides.source} />
+      <SideHandles />
     </div>
   );
 }

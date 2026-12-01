@@ -160,6 +160,12 @@ impl WindowShell for Headless {
     fn close(&self, _: &str) -> Result<(), String> {
         Err("Use the assigned document".into())
     }
+    fn close_one(&self, _: &str, _: &str, _: bool) -> Result<String, String> {
+        Err("Use the assigned document".into())
+    }
+    fn fit(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn focus(&self, _: &str) -> Result<(), String> {
         Ok(())
     }

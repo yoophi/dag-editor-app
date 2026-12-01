@@ -112,8 +112,20 @@ pub struct Edge {
     /// Where the user dragged the line, as an (x, y) offset from the midpoint of its ends.
     pub bend: Option<(f64, f64)>,
     pub shape: Shape,
+    pub source_side: Option<Side>,
+    pub target_side: Option<Side>,
     /// How often a loop-back branch may be taken before the agent must stop and report.
     pub max_loops: Option<u32>,
+}
+
+/// An explicitly pinned endpoint. Unpinned ends follow the canvas layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Top,
+    Right,
+    Bottom,
+    Left,
 }
 
 /// How a line is drawn. `Step` turns at right angles.

@@ -166,6 +166,9 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 | `report_run` | 실행 중인 창에서 `node`와 실패 사유(`reason`) 또는 선택한 분기(`branch`, 반복 선이면 `iteration`)를 보고한다. `get_dag`의 `runState`에서 읽을 수 있다 |
 | `set_dag` | DAG 전체를 바꾼다. 캔버스에 바로 반영되고 사용자는 Cmd+Z로 되돌릴 수 있다 |
 | `add_node`, `update_node`, `connect`, `remove` | 일부만 고친다. 나머지 노드의 위치와 선 모양은 그대로 둔다 |
+| `update_edge` | 기존 선의 모양·경유점과 두 끝의 접속 면을 바꾼다. 캔버스에서는 선을 선택하고 양 끝의 원을 원하는 면으로 끈다. 방향키로 면을 고르고 더블클릭하면 자동 배치로 돌아간다 |
+| `close_window` | 지정한 창 하나를 닫는다. 미저장 변경이나 작성 중인 입력이 있으면 이유를 반환하고, `confirm: true`로 사용자에게 폐기 여부를 묻는다 |
+| `fit_view` | 현재 문서의 노드와 연결선 전체를 캔버스에 맞춘다 |
 
 브라우저 페이지가 쓰지 못하도록 `Origin` 헤더가 붙은 요청은 거부한다.
 

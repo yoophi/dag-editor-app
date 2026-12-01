@@ -6,8 +6,8 @@ import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, t
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   agentRequestStatus, isActiveRequest, alignNodes, applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
-  emptyRun, visibleRun, getRunState, onRunState, setRunMode,
-  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument,
+  emptyRun, visibleRun, onCloseWindow, replyToClose, type CloseWindowRequest, getRunState, onRunState, setRunMode,
+  connectionPort, boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument,
   starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type Status, type Workspace,
 } from "../../../entities/dag";
 
@@ -53,7 +53,7 @@ export function useEditor() {
   const snapshot = useMemo(() => JSON.stringify(dag), [dag]);
   // moving things around does not change the prompt, so it is only recomposed when the structure or wording does
   const structure = useMemo(() => JSON.stringify(graph, (key, value) =>
-    key === "x" || key === "y" || key === "bend" || key === "width" || key === "height" ? undefined : value), [graph]);
+    key === "x" || key === "y" || key === "bend" || key === "sourceSide" || key === "targetSide" || key === "shape" || key === "width" || key === "height" ? undefined : value), [graph]);
   const prompts = useMemo(() => documentPrompts(graph), [structure]);
   const [saved, setSaved] = useState(snapshot);
   const [documentKey, setDocumentKey] = useState(0);
@@ -118,6 +118,10 @@ export function useEditor() {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
+  function unsavedWork() {
+    return [dirtyRef.current && "저장하지 않은 문서 변경", agentInput.current.draft && "작성 중인 에이전트 입력"].filter(Boolean).join(" 및 ");
+  }
+
   async function canLeaveDocument(closing = false) {
     const documentId = activeId.current;
     let running = agentInput.current.submitting;
@@ -135,7 +139,7 @@ export function useEditor() {
       return false;
     }
     if (documentId !== activeId.current) return false;
-    const unsaved = [dirtyRef.current && "저장하지 않은 문서 변경", agentInput.current.draft && "작성 중인 에이전트 입력"].filter(Boolean).join(" 및 ");
+    const unsaved = unsavedWork();
     if (statusUnavailable) {
       const close = unsaved ? `${unsaved}을 버리고 창을 닫을까요?` : "창을 닫을까요?";
       return window.confirm(`에이전트 요청 상태를 확인할 수 없어 진행 중인 요청이 중단될 수 있습니다. ${close}`);
@@ -143,6 +147,42 @@ export function useEditor() {
     return !unsaved || window.confirm(`${unsaved}을 버릴까요?`);
   }
 
+  useEffect(() => {
+    if (!isTauri()) return;
+    const stop = onCloseWindow(async (request: CloseWindowRequest) => {
+      const blocked = (reason: string) => replyToClose(request, "blocked", reason);
+      if (busy.current || !attached.current) return blocked("파일 작업 중이거나 창을 여는 중입니다.");
+      busy.current = true;
+      setPending(true);
+      try {
+        if (activeId.current !== request.documentId) return blocked("창의 문서가 바뀌었습니다.");
+        const status = await agentRequestStatus(request.documentId);
+        if (agentInput.current.submitting || isActiveRequest(status)) return blocked("에이전트 요청이 진행 중입니다.");
+        if (activeId.current !== request.documentId) return blocked("창의 문서가 바뀌었습니다.");
+        const unsaved = unsavedWork();
+        const snapshot = JSON.stringify(latest.current);
+        const input = agentInput.current.unsentText;
+        if (unsaved && !request.confirm) return blocked(unsaved);
+        if (unsaved) {
+          // Reply before the modal: the MCP caller need not wait for a human to choose.
+          await replyToClose(request, "confirmation_requested", unsaved);
+          if (!await window.confirm(`${unsaved}을 버리고 창을 닫을까요?`)) return;
+        } else {
+          await replyToClose(request, "closing");
+        }
+        if (activeId.current === request.documentId && snapshot === JSON.stringify(latest.current)
+          && input === agentInput.current.unsentText && !agentInput.current.submitting) {
+          await getCurrentWindow().destroy();
+        }
+      } catch (cause) {
+        await blocked(String(cause));
+      } finally {
+        busy.current = false;
+        setPending(false);
+      }
+    });
+    return () => { void stop.then(unlisten => unlisten()); };
+  }, []);
   useEffect(() => {
     if (!isTauri()) return;
     let disposed = false;
@@ -578,12 +618,12 @@ export function useEditor() {
     isValidConnection: ({ source, target, sourceHandle }: Connection | DagEdge) =>
       !runLock.current && source !== target &&
       !edges.some((edge) => edge.source === source && edge.target === target) &&
-      (!!sourceHandle || !createsCycle(forward, source, target)),
-    connect: ({ source, target, sourceHandle }: Connection) => !runLock.current && setEdges((current) => addEdge(fromDag({
+      (!!connectionPort(sourceHandle).branch || !createsCycle(forward, source, target)),
+    connect: ({ source, target, sourceHandle, targetHandle }: Connection) => !runLock.current && setEdges((current) => addEdge(fromDag({
       version: 2,
       nodes: [],
       // a new line takes the shape the others share
-      edges: [{ source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
+      edges: [{ source, target, branch: connectionPort(sourceHandle).branch, sourceSide: connectionPort(sourceHandle).side, targetSide: connectionPort(targetHandle).side, back: createsCycle(forward, source, target) || undefined, shape: commonShape }],
     }).edges[0], current)),
     addNode: (kind?: "condition" | "context" | "note" | "loop") => {
       if (runLock.current || nodes.length >= maxNodes) return;

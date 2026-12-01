@@ -2,15 +2,16 @@ import { Button } from "@yoophi/ui/components/button";
 import { Input } from "@yoophi/ui/components/input";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@yoophi/ui/components/resizable";
 import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Background, Controls, MarkerType, Panel, ReactFlow, SelectionMode, ViewportPortal } from "@xyflow/react";
+import { Background, Controls, MarkerType, Panel, ReactFlow, SelectionMode, ViewportPortal, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
 import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import { AgentPanel } from "./agent-panel";
@@ -51,6 +52,26 @@ const edgeShapes = [
 
 export function EditorPage() {
   const editor = useEditor();
+  const canvas = useRef<HTMLElement>(null);
+  const { fitBounds, screenToFlowPosition } = useReactFlow();
+  useEffect(() => {
+    if (!isTauri()) return;
+    let frame = 0;
+    // Allow pending node measurements and edge paths to settle after the agent's layout edit.
+    const stop = getCurrentWebviewWindow().listen("fit-view", () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
+        const drawn = canvas.current?.querySelectorAll(".react-flow__node, .react-flow__edge-path");
+        if (!drawn?.length) return;
+        const boxes = Array.from(drawn).filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => el.getBoundingClientRect());
+        if (!boxes.length) return;
+        const start = screenToFlowPosition({ x: Math.min(...boxes.map(b => b.left)), y: Math.min(...boxes.map(b => b.top)) });
+        const end = screenToFlowPosition({ x: Math.max(...boxes.map(b => b.right)), y: Math.max(...boxes.map(b => b.bottom)) });
+        void fitBounds({ ...start, width: Math.max(1, end.x - start.x), height: Math.max(1, end.y - start.y) }, { padding: 0.08 });
+      }); });
+    });
+    return () => { cancelAnimationFrame(frame); void stop.then(unlisten => unlisten()); };
+  }, [fitBounds, screenToFlowPosition]);
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<"inspector" | "prompt" | "agent">("inspector");
   const [format, setFormat] = useState<PromptFormat>("markdown");
@@ -164,7 +185,7 @@ export function EditorPage() {
       )}
       <ResizablePanelGroup className="editor-workspace">
         <ResizablePanel id="canvas" defaultSize="72%" minSize="45%">
-        <section className="editor-canvas" aria-label="DAG 캔버스" data-done-view={doneView}>
+        <section ref={canvas} className="editor-canvas" aria-label="DAG 캔버스" data-done-view={doneView}>
           <CanvasRun.Provider value={editor.run}>
           <HoveredNode.Provider value={hovered}>
           <SubdagsExpanded.Provider value={subdagsExpanded}>
@@ -204,7 +225,7 @@ export function EditorPage() {
                 setMenu({ node: node.id, x: event.clientX, y: event.clientY });
               }
             }}
-            minZoom={0.2}
+            minZoom={0.01}
             fitView
           >
             <Background />

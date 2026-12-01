@@ -8,7 +8,7 @@ import * as files from "../../../entities/dag/api/documents";
 import { useEditor } from "../../../features/edit-dag";
 import { AgentPanel } from "./agent-panel";
 
-const nativeWindow = vi.hoisted(() => ({ label: "w-test", onCloseRequested: vi.fn() }));
+const nativeWindow = vi.hoisted(() => ({ label: "w-test", onCloseRequested: vi.fn(), destroy: vi.fn() }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...await original<typeof import("@tauri-apps/api/core")>(), isTauri: () => true, invoke: async () => null,
 }));
@@ -75,6 +75,7 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(window, "confirm").mockReturnValue(true);
   vi.mocked(files.onAgentDocument).mockImplementation(async (listener) => { emit = listener; return () => {}; });
+  vi.mocked(files.onCloseWindow).mockResolvedValue(() => {});
   vi.mocked(files.onRunState).mockResolvedValue(() => {});
   vi.mocked(files.getRunState).mockResolvedValue({ active: false, failures: {}, branches: {} });
   vi.mocked(files.listTemplates).mockResolvedValue([]);
@@ -229,4 +230,24 @@ test("a status lookup failure offers an explicit close decision and protects dra
   vi.mocked(agentRequestStatus).mockResolvedValue({ documentId: editor.dag.documentId, requestId: "r", state: "running", message: null });
   expect(await closeWindow()).toHaveBeenCalledOnce();
   expect(window.confirm).not.toHaveBeenCalled();
+});
+
+test("MCP close identifies drafts without a dialog, honors a cancellation and closes an approved window", async () => {
+  const a = sample();
+  await open(a, 1);
+  await typeDraft("draft to keep");
+  const close = vi.mocked(files.onCloseWindow).mock.calls[0][0];
+  const request = { documentId: a.documentId!, reply: "receipt", confirm: false };
+  const send = async (confirm: boolean) => { await act(async () => { await close({ ...request, confirm }); }); };
+  await send(false);
+  expect(files.replyToClose).toHaveBeenLastCalledWith(request, "blocked", "작성 중인 에이전트 입력");
+  expect(window.confirm).not.toHaveBeenCalled();
+  // The Tauri dialog plugin replaces window.confirm with an asynchronous native dialog.
+  vi.mocked(window.confirm).mockImplementation((() => Promise.resolve(false)) as unknown as typeof window.confirm);
+  await send(true);
+  expect(nativeWindow.destroy).not.toHaveBeenCalled();
+  expect(cleanInput().value).toBe("draft to keep");
+  vi.mocked(window.confirm).mockReturnValue(true);
+  await send(true);
+  expect(nativeWindow.destroy).toHaveBeenCalledTimes(1);
 });

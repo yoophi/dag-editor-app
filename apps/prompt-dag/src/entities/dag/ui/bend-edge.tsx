@@ -4,7 +4,9 @@ import {
 import { useContext, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { CanvasRun } from "./run-report";
 import { reportFor } from "../model/run-state";
-import type { DagEdge } from "../model/document";
+import type { DagEdge, Side } from "../model/document";
+import { outside, pinnedStep, portPoint } from "../model/edge-route";
+import { EdgeEndpoint } from "./edge-endpoint";
 import { stepRoute } from "../model/layout";
 import { useTouching } from "./hovered";
 import { isStackedBelow } from "./stacked";
@@ -26,6 +28,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
   const { id, data, label, markerEnd } = props;
   const { screenToFlowPosition, updateEdgeData } = useReactFlow();
   const [hovered, setHovered] = useState(false);
+  const [preview, setPreview] = useState<{ sourceSide?: Side; targetSide?: Side }>({});
   const run = useContext(CanvasRun);
   const choice = reportFor(run.branches, props.source);
   const taken = choice !== undefined && choice.branch === props.sourceHandleId;
@@ -45,6 +48,17 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
       if (!props.sourceHandleId) ends = { ...ends, sourceX: fromX, sourceY: bottom, sourcePosition: Position.Bottom };
     }
   }
+  const sourceBox = from && { ...from.internals.positionAbsolute, width: from.measured.width ?? 0, height: from.measured.height ?? 0 };
+  const targetBox = to && { ...to.internals.positionAbsolute, width: to.measured.width ?? 0, height: to.measured.height ?? 0 };
+  const sourceSide = preview.sourceSide ?? data?.sourceSide, targetSide = preview.targetSide ?? data?.targetSide;
+  if (sourceSide && sourceBox) {
+    const point = portPoint(sourceBox, sourceSide);
+    ends = { ...ends, sourceX: point.x, sourceY: point.y, sourcePosition: sourceSide as Position };
+  }
+  if (targetSide && targetBox) {
+    const point = portPoint(targetBox, targetSide);
+    ends = { ...ends, targetX: point.x, targetY: point.y, targetPosition: targetSide as Position };
+  }
   // how many of the two steps this line joins are finished, for the canvas's "finished work" view setting
   const finished = Number(from?.data.status === "done") + Number(to?.data.status === "done");
   const { sourceX, sourceY, targetX, targetY } = ends;
@@ -56,7 +70,16 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
   let path: string;
   let grips: Grip[];
 
-  if (data?.shape === "step") {
+  if (data?.shape === "step" && (sourceSide || targetSide) && sourceBox && targetBox) {
+    const points = pinnedStep({ x: sourceX, y: sourceY }, ends.sourcePosition, { x: targetX, y: targetY },
+      ends.targetPosition, [sourceBox, targetBox], via);
+    path = points.map((p, i) => `${i ? "L" : "M"} ${p.x},${p.y}`).join(" ");
+    const middle = Math.floor(points.length / 2);
+    const a = points[middle - 1] ?? points[0], b = points[middle];
+    const grip = via ?? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const toBend = (p: Point) => ({ x: p.x - midX, y: p.y - midY });
+    grips = [{ ...grip, label, toBend }, ...points.slice(1, -1).map((point) => ({ ...point, toBend }))];
+  } else if (data?.shape === "step") {
     const corners = stepRoute(
       { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, props.sourcePosition === Position.Bottom, via, stacked,
     );
@@ -87,6 +110,13 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
         ? `M ${sourceX},${sourceY} L ${x},${y} L ${targetX},${targetY}`
         // a quadratic curve whose control point makes it pass through the grip at its halfway mark
         : `M ${sourceX},${sourceY} Q ${2 * x - midX},${2 * y - midY} ${targetX},${targetY}`;
+    }
+    if (via && data?.shape !== "straight" && (sourceSide || targetSide)) {
+      const lead = Math.min(60, Math.hypot(targetX - sourceX, targetY - sourceY) / 4);
+      const start = outside({ x: sourceX, y: sourceY }, ends.sourcePosition, lead);
+      const end = outside({ x: targetX, y: targetY }, ends.targetPosition, lead);
+      const dx = (targetX - sourceX) / 8, dy = (targetY - sourceY) / 8;
+      path = `M ${sourceX},${sourceY} C ${start.x},${start.y} ${x - dx},${y - dy} ${x},${y} S ${end.x},${end.y} ${targetX},${targetY}`;
     }
     grips = [{ x, y, label, toBend: (to) => ({ x: to.x - midX, y: to.y - midY }) }];
   }
@@ -122,7 +152,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
           <div
             key={index}
             className="bend-edge-grip nodrag nopan"
-            data-hovered={hovered}
+            data-hovered={hovered || props.selected}
             data-finished={finished}
             style={{ transform: `translate(-50%, -50%) translate(${grip.x}px, ${grip.y}px)` }}
             tabIndex={0}
@@ -138,6 +168,12 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
             {grip.label}
           </div>
         ))}
+        {!run.active && props.selected && sourceBox && targetBox && <>
+          <EdgeEndpoint label="연결선 시작점 이동" point={{ x: sourceX, y: sourceY }} box={sourceBox}
+            preview={(side) => setPreview({ sourceSide: side })} commit={(side) => updateEdgeData(id, { sourceSide: side })} />
+          <EdgeEndpoint label="연결선 끝점 이동" point={{ x: targetX, y: targetY }} box={targetBox}
+            preview={(side) => setPreview({ targetSide: side })} commit={(side) => updateEdgeData(id, { targetSide: side })} />
+        </>}
       </EdgeLabelRenderer>
     </>
   );

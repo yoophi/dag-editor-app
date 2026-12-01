@@ -6,7 +6,9 @@ type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
 export type EdgeShape = "straight" | "step";
-export type DagEdge = Edge<{ bend?: Point; shape?: EdgeShape; maxLoops?: number }, "bend">;
+export type Side = "top" | "right" | "bottom" | "left";
+type EdgeLayout = { bend?: Point; shape?: EdgeShape; sourceSide?: Side; targetSide?: Side };
+export type DagEdge = Edge<EdgeLayout & { maxLoops?: number }, "bend">;
 
 /** The two exits of a condition. (Version 1 called them yes and no, which YAML 1.1 tools read as booleans.) */
 export type Branch = "then" | "else";
@@ -29,7 +31,7 @@ type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number;
  * `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it.
  * `maxLoops` caps how often that loop may be taken before the agent must stop and report.
  */
-type Link = { source: string; target: string; branch?: Branch; back?: boolean; bend?: Point; shape?: EdgeShape; maxLoops?: number };
+type Link = EdgeLayout & { source: string; target: string; branch?: Branch; back?: boolean; maxLoops?: number };
 /** A coloured rectangle drawn behind the nodes to group them visually; it takes no part in the order. */
 /** A `locked` block holds the nodes on it: they move with it and cannot be picked one by one. */
 type Block = { id: string; title: string; color: string; x: number; y: number; width: number; height: number; locked?: boolean };
@@ -60,7 +62,7 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
       dag: node.data.dag, each: node.type === "subdag" ? node.data.each?.trim() || undefined : undefined, color: node.data.color, thenDown: node.data.thenDown || undefined, status: node.data.status, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
-      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, bend: data?.bend, shape: data?.shape, maxLoops: data?.maxLoops,
+      source, target, branch: (sourceHandle as Branch | null) ?? undefined, back: animated || undefined, ...data,
     })),
   };
 }
@@ -111,9 +113,9 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       ...(locked.some((block) => holds(block, node)) && { selectable: false, draggable: false, className: "locked-member" }),
     }))],
     // React Flow's own `animated` (dashed) flag is what carries `back` on the canvas
-    edges: dag.edges.map(({ source, target, branch, back, bend, shape, maxLoops }) => ({
-      id: `${source}->${target}`, type: "bend", data: { bend, shape, maxLoops }, source, target, sourceHandle: branch, animated: back,
-      label: branch && branchLabels[branch] + (back ? " · 반복" : "") + (back && maxLoops ? ` 최대 ${maxLoops}회` : ""),
+    edges: dag.edges.map(({ source, target, branch, back, ...layout }) => ({
+      id: `${source}->${target}`, type: "bend", data: layout, source, target, sourceHandle: branch, animated: back,
+      label: branch && branchLabels[branch] + (back ? " · 반복" : "") + (back && layout.maxLoops ? ` 최대 ${layout.maxLoops}회` : ""),
     })),
   };
 }
@@ -433,7 +435,7 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
     const [from, to] = [ids.has(edge.source), ids.has(edge.target)];
     if (from && to) continue;
     // a line leaving the group no longer leaves a condition, so it loses its branch and cannot loop back
-    const moved = from ? { source: id, target: edge.target, shape: edge.shape } : to ? { ...edge, target: id, bend: undefined } : edge;
+    const moved = from ? { source: id, target: edge.target, shape: edge.shape, targetSide: edge.targetSide } : to ? { ...edge, target: id, targetSide: undefined, bend: undefined } : edge;
     if (!edges.some((other) => other.source === moved.source && other.target === moved.target)) edges.push(moved);
   }
   const folded: Dag = {

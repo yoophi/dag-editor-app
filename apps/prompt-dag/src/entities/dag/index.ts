@@ -1,6 +1,6 @@
 export { CanvasRun } from "./ui/run-report";
 export { emptyRun, reportFor, visibleRun } from "./model/run-state";
-export { getRunState, setRunMode, onRunState, listTemplates, liveDocument, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument } from "./api/documents";
+export { getRunState, setRunMode, onCloseWindow, replyToClose, type CloseWindowRequest, onRunState, listTemplates, liveDocument, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument } from "./api/documents";
 export { alignNodes, boxOf, distributeNodes, snapToGuides, stepRoute, type Alignment, type Guides } from "./model/layout";
 export { BendEdge } from "./ui/bend-edge";
 export { BlockNode } from "./ui/block-node";
@@ -17,3 +17,5 @@ export {
 export { applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange } from "./model/document-binding";
 export { formatAgentRequest } from "./model/agent-request";
 export { agentRequestStatus, isActiveRequest, type RequestStatus } from "./api/agent-requests";
+
+export { connectionPort } from "./model/edge-route";

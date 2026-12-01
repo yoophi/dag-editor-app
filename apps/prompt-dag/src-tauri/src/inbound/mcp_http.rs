@@ -39,7 +39,21 @@ fn guide() -> &'static str {
         .map_or(GUIDE, |(_, body)| body.trim_start())
 }
 
+const ROUTING_FIELDS: [&str; 4] = ["shape", "bend", "sourceSide", "targetSide"];
+
+fn versioned_edit(name: &str) -> bool {
+    matches!(
+        name,
+        "set_dag" | "add_node" | "update_node" | "connect" | "update_edge" | "remove"
+    )
+}
+
 fn tools() -> Value {
+    let side = json!({"enum":["top","right","bottom","left",null], "description":"Pin this end to the midpoint of a node side; null restores automatic placement."});
+    let bend = json!({"type":["object","null"], "required":["x","y"], "additionalProperties":false,
+        "properties":{"x":{"type":"number"},"y":{"type":"number"}},
+        "description":"Offset in canvas units from the midpoint of the two endpoints to the curve grip or the orthogonal routing point. null resets it."});
+    let shape = json!({"enum":["curve","straight","step"], "description":"Curve (default), straight line, or orthogonal segments with 90-degree turns."});
     let mut tools = json!([
         {
             "name": "get_dag",
@@ -57,7 +71,7 @@ fn tools() -> Value {
         {
             "name": "set_dag",
             "description": "Replace the whole DAG shown in the PromptDAG desktop app; the canvas updates immediately and the user can keep editing it. \
-    For a small change prefer `add_node`, `update_node`, `connect` and `remove`, which leave everything else as the user arranged it. \
+    For a small change prefer `add_node`, `update_node`, `connect`, `update_edge` and `remove`, which leave everything else as the user arranged it. \
     A node is a task, a condition (`kind: \"condition\"`, drawn as a diamond), or a sub DAG (`kind: \"subdag\"` with a nested `dag` of its own nodes and edges, drawn as one box and run as one step). \
     A context node (`kind: \"context\"`) is not a step but guidance text in `prompt`; a line from it to a step marks that step as one it applies to, and with no lines it applies to everything. Every edge leaving a condition needs `branch`: \"then\" or \"else\". \
     The graph must be acyclic, except that a condition branch may return to an earlier node with `back: true` to form a loop. \
@@ -116,12 +130,7 @@ fn tools() -> Value {
                                 "branch": { "enum": ["then", "else"], "description": "The condition's exit: `then` when it holds, `else` when it does not. Required when source is a condition, forbidden otherwise." },
                                 "back": { "type": "boolean", "description": "True for a condition branch that loops back to an earlier node." },
                                 "maxLoops": { "type": "integer", "description": "back only: how often the loop may be taken (1 to 100) before the agent must stop and report. Prefer this to saying so in the prompt." },
-                                "shape": { "enum": ["curve", "straight", "step"], "description": "How the line is drawn; `step` turns at right angles. Defaults to curve." },
-                                "bend": {
-                                    "type": "object",
-                                    "description": "Where the user dragged this line (for `step`, its corner), as an offset from the midpoint of its ends. Keep it as read; omit for new edges.",
-                                    "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
-                                }
+                                "shape": shape, "bend": bend, "sourceSide": side, "targetSide": side
                             }
                         }
                     }
@@ -173,9 +182,28 @@ fn tools() -> Value {
                     "target": { "type": "string" },
                     "branch": { "enum": ["then", "else"], "description": "Required when source is a condition." },
                     "back": { "type": "boolean" },
+                    "shape": shape, "bend": bend, "sourceSide": side, "targetSide": side,
                     "maxLoops": { "type": "integer" }
                 }
             }
+        },
+        {
+            "name":"update_edge",
+            "description":"Adjust an existing line without changing its dependency or branch. Specify its two node IDs and one or more routing fields. Omitted fields keep their values.",
+            "inputSchema":{"type":"object","required":["source","target"],"additionalProperties":false,
+                "anyOf":[{"required":["shape"]},{"required":["bend"]},{"required":["sourceSide"]},{"required":["targetSide"]}],
+                "properties":{"source":{"type":"string"},"target":{"type":"string"},"shape":shape,"bend":bend,"sourceSide":side,"targetSide":side}}
+        },
+        {
+            "name":"close_window",
+            "description":"Close one named window. By default unsaved work, drafts or a busy editor keep it open and a reason is returned. Set confirm to true to offer the user a discard dialog. Read list_windows to verify closure.",
+            "inputSchema":{"type":"object","required":["window"],"additionalProperties":false,"properties":{
+                "confirm":{"type":"boolean","default":false,"description":"Offer the normal confirmation dialog for unsaved changes or a draft."}}}
+        },
+        {
+            "name":"fit_view",
+            "description":"Fit this document’s nodes and routed lines into its canvas when showing the plan.",
+            "inputSchema":{"type":"object","properties":{}}
         },
         {
             "name": "remove",
@@ -218,10 +246,7 @@ fn tools() -> Value {
         tool["inputSchema"]["properties"]["documentId"] = json!({
             "type":"string", "description":"Persistent root document UUID. Resolves its currently open window."
         });
-        if matches!(
-            tool["name"].as_str(),
-            Some("set_dag" | "add_node" | "update_node" | "remove" | "connect")
-        ) {
+        if tool["name"].as_str().is_some_and(versioned_edit) {
             tool["inputSchema"]["properties"]["expectedVersion"] = json!({
                 "type":"integer", "minimum":0, "description":"Pass the top-level version from the latest get_dag. Required when editing by documentId."
             });
@@ -244,6 +269,8 @@ pub trait WindowShell: Send + Sync {
     fn open(&self) -> Result<String, String>;
     fn close(&self, id: &str) -> Result<(), String>;
     fn focus(&self, id: &str) -> Result<(), String>;
+    fn fit(&self, id: &str) -> Result<(), String>;
+    fn close_one(&self, id: &str, document: &str, confirm: bool) -> Result<String, String>;
 }
 
 struct WindowTools {
@@ -266,7 +293,7 @@ fn call(
     if request.is_some()
         && matches!(
             name,
-            "list_windows" | "open_window" | "close_all_windows" | "focus_window"
+            "list_windows" | "open_window" | "close_all_windows" | "close_window" | "focus_window"
         )
     {
         return Err("이 요청은 연결된 문서에서만 사용할 수 있습니다.".into());
@@ -300,6 +327,25 @@ fn call(
                 server.shell.close(id)?;
             }
             return Ok(json!({ "closing": ids }).to_string());
+        }
+        "close_window" => {
+            let args = &params["arguments"];
+            let id = args["window"].as_str().ok_or("window must be a string")?;
+            let document = args
+                .get("documentId")
+                .map(|v| v.as_str().ok_or("documentId must be a UUID"))
+                .transpose()?;
+            let confirm = args
+                .get("confirm")
+                .map(|v| v.as_bool().ok_or("confirm must be a boolean"))
+                .transpose()?
+                .unwrap_or(false);
+            // Release the registry lock before the webview queries its current request status.
+            let uuid = server.windows.with_target(Some(id), document, |_, live| {
+                live.read(|s| s.dag.document_id.clone())
+                    .ok_or_else(|| "Document window is still opening".to_string())
+            })?;
+            return server.shell.close_one(id, &uuid, confirm);
         }
         "focus_window" => {
             let id = params["arguments"]["window"]
@@ -336,13 +382,7 @@ fn call(
                 .ok_or("expectedVersion must be an unsigned integer")
         })
         .transpose()?;
-    if document.is_some()
-        && version.is_none()
-        && matches!(
-            name,
-            "set_dag" | "add_node" | "update_node" | "remove" | "connect"
-        )
-    {
+    if document.is_some() && version.is_none() && versioned_edit(name) {
         return Err(
             "documentId로 편집하려면 get_dag의 최상위 version을 expectedVersion으로 보내세요."
                 .into(),
@@ -355,19 +395,25 @@ fn call(
         Some(scope) => Some(scope.window),
         None => window,
     };
-    server.windows.with_target(window, document, |_, live| {
-        if let Some(request) = request {
-            let authorized = live.requests.status().is_some_and(|s| {
-                s.request_id == request.id
-                    && Some(s.document_id.as_str()) == document
-                    && s.state == crate::application::agent_requests::RequestPhase::Running
-            });
-            if !authorized {
-                return Err("실행이 종료되었거나 연결된 문서가 바뀌었습니다.".into());
+    server
+        .windows
+        .with_target(window, document, |window_id, live| {
+            if let Some(request) = request {
+                let authorized = live.requests.status().is_some_and(|s| {
+                    s.request_id == request.id
+                        && Some(s.document_id.as_str()) == document
+                        && s.state == crate::application::agent_requests::RequestPhase::Running
+                });
+                if !authorized {
+                    return Err("실행이 종료되었거나 연결된 문서가 바뀌었습니다.".into());
+                }
             }
-        }
-        document_call(live, name, &arguments, version)
-    })
+            if name == "fit_view" {
+                server.shell.fit(window_id)?;
+                return Ok(format!("ok: fitted {window_id}"));
+            }
+            document_call(live, name, &arguments, version)
+        })
 }
 
 fn document_call(
@@ -485,6 +531,34 @@ fn document_call(
                 "ok: connected {} to {}",
                 arguments["source"], arguments["target"]
             ))
+        }),
+        "update_edge" => edit(live, version, false, |document| {
+            let source = arguments["source"]
+                .as_str()
+                .ok_or("source must be a node ID")?;
+            let target = arguments["target"]
+                .as_str()
+                .ok_or("target must be a node ID")?;
+            let fields = arguments.as_object().unwrap();
+            if fields.keys().any(|key| {
+                !matches!(key.as_str(), "source" | "target")
+                    && !ROUTING_FIELDS.contains(&key.as_str())
+            }) || !ROUTING_FIELDS.iter().any(|key| fields.contains_key(*key))
+            {
+                return Err("Supply routing fields: shape, bend, sourceSide or targetSide.".into());
+            }
+            let edge = document["edges"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .find(|edge| edge["source"] == source && edge["target"] == target)
+                .ok_or_else(|| format!("No line from {source} to {target}"))?;
+            for field in ROUTING_FIELDS {
+                if let Some(value) = fields.get(field) {
+                    edge[field] = value.clone();
+                }
+            }
+            Ok(format!("ok: updated line from {source} to {target}"))
         }),
         "remove" => edit(live, version, false, |document| {
             let (node, source, target) = (
@@ -611,6 +685,13 @@ async fn mcp(
     headers: HeaderMap,
     Json(req): Json<Value>,
 ) -> Response {
+    if req["method"] == "tools/call" && req["params"]["name"] == "close_window" {
+        return tauri::async_runtime::spawn_blocking(move || {
+            mcp_response(&live, headers, req, None)
+        })
+        .await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    }
     mcp_response(&live, headers, req, None)
 }
 
@@ -701,6 +782,14 @@ mod tests {
             self.windows.remove(id);
             Ok(())
         }
+        fn close_one(&self, id: &str, _document: &str, _confirm: bool) -> Result<String, String> {
+            self.close(id)?;
+            Ok(json!({"window":id,"status":"closing"}).to_string())
+        }
+        fn fit(&self, id: &str) -> Result<(), String> {
+            self.focused.lock().unwrap().push(format!("fit {id}"));
+            Ok(())
+        }
         fn focus(&self, id: &str) -> Result<(), String> {
             self.focused.lock().unwrap().push(id.to_owned());
             Ok(())
@@ -736,7 +825,15 @@ mod tests {
         assert_eq!(result["isError"], false, "{result}");
         let result = tool(&live, "focus_window", json!({"window":"w-9"}));
         assert_eq!(result["isError"], true, "{result}");
-        assert_eq!(*focused.lock().unwrap(), ["w-2"]);
+        assert_eq!(
+            tool(&live, "fit_view", json!({"window":"w-1"}))["isError"],
+            false
+        );
+        assert_eq!(
+            tool(&live, "fit_view", json!({"window":"w-9"}))["isError"],
+            true
+        );
+        assert_eq!(*focused.lock().unwrap(), ["w-2", "fit w-1"]);
         let result = tool(&live, "close_all_windows", json!({}));
         assert_eq!(result["content"][0]["text"], r#"{"closing":["w-1","w-2"]}"#);
         assert!(live.windows.list().is_empty());
@@ -1082,6 +1179,10 @@ mod tests {
                 json!({"id":"T-1","title":"Renamed","status":"doing"}),
             ),
             ("connect", json!({"source":"T-1","target":"end"})),
+            (
+                "update_edge",
+                json!({"source":"ok","target":"T-1","sourceSide":"top"}),
+            ),
             ("remove", json!({"node":"end"})),
         ] {
             assert_eq!(invoke(name, args)["isError"], true);
@@ -1130,6 +1231,81 @@ mod tests {
     }
 
     #[test]
+    fn close_one_window_checks_its_identity_and_keeps_the_other_open() {
+        let live = server();
+        tool(&live, "open_window", json!({}));
+        tool(
+            &live,
+            "set_dag",
+            json!({"window":"w-1","nodes":[],"edges":[]}),
+        );
+        let id = live
+            .windows
+            .get("w-1")
+            .unwrap()
+            .read(|s| s.dag.document_id.clone().unwrap());
+        for args in [
+            json!({}),
+            json!({"window":"w-1","documentId":"wrong"}),
+            json!({"window":"w-1","confirm":"yes"}),
+        ] {
+            assert_eq!(tool(&live, "close_window", args)["isError"], true);
+        }
+        assert_eq!(
+            tool(
+                &live,
+                "close_window",
+                json!({"window":"w-1","documentId":id})
+            )["isError"],
+            false
+        );
+        assert!(live.windows.get("w-1").is_err() && live.windows.get("w-2").is_ok());
+    }
+
+    #[test]
+    fn edit_one_route_by_document_and_version() {
+        let live = server();
+        let graph = json!({"nodes":[{"id":"a","x":0,"y":0,"title":"A"},{"id":"b","kind":"condition","x":240,"y":0,"title":"B"}],
+            "edges":[{"source":"a","target":"b"},{"source":"b","target":"a","branch":"else","back":true,"maxLoops":3}]});
+        assert_eq!(tool(&live, "set_dag", graph.clone())["isError"], false);
+        let before = read(&live);
+        let id = &before["dag"]["documentId"];
+        let version = &before["version"];
+        let mut patch = json!({"documentId":id,"expectedVersion":version,"source":"b","target":"a",
+            "shape":"step","sourceSide":"top","targetSide":"right","bend":{"x":10.5,"y":-80}});
+        assert_eq!(tool(&live, "update_edge", patch.clone())["isError"], false);
+        assert_eq!(tool(&live, "update_edge", patch.clone())["isError"], true);
+        let after = read(&live);
+        assert_eq!(after["dag"]["nodes"], before["dag"]["nodes"]);
+        assert_eq!(after["dag"]["edges"][0], before["dag"]["edges"][0]);
+        assert_eq!(
+            after["dag"]["edges"][1],
+            json!({"source":"b","target":"a","branch":"else","back":true,
+            "maxLoops":3,"shape":"step","sourceSide":"top","targetSide":"right","bend":{"x":10.5,"y":-80.0}})
+        );
+        patch["expectedVersion"] = after["version"].clone();
+        for (field, value) in [
+            ("targetSide", json!("middle")),
+            ("bend", json!({"x":1})),
+            ("branch", json!("then")),
+            ("target", json!("missing")),
+        ] {
+            let mut invalid = patch.clone();
+            invalid[field] = value;
+            assert_eq!(tool(&live, "update_edge", invalid)["isError"], true);
+        }
+        assert_eq!(read(&live), after);
+        let mut reset = json!({"documentId":id,"source":"b","target":"a","sourceSide":null,"bend":null,"shape":"curve"});
+        assert_eq!(tool(&live, "update_edge", reset.clone())["isError"], true);
+        reset["expectedVersion"] = after["version"].clone();
+        assert_eq!(tool(&live, "update_edge", reset)["isError"], false);
+        assert_eq!(
+            read(&live)["dag"]["edges"][1],
+            json!({"source":"b","target":"a","branch":"else","back":true,"maxLoops":3,"targetSide":"right"})
+        );
+    }
+
+    #[test]
     fn mcp_flow() {
         let changes = Arc::new(AtomicUsize::new(0));
         let live = server_with(Default::default(), changes.clone());
@@ -1151,7 +1327,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            13
+            16
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]

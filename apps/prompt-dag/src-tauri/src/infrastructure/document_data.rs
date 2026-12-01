@@ -1,4 +1,4 @@
-use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape, Status, Workspace};
+use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape, Side, Status, Workspace};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -129,6 +129,18 @@ struct EdgeData {
         skip_serializing_if = "is_curve"
     )]
     shape: Shape,
+    #[serde(
+        rename = "sourceSide",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    source_side: Option<Side>,
+    #[serde(
+        rename = "targetSide",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    target_side: Option<Side>,
     #[serde(rename = "maxLoops", default, skip_serializing_if = "Option::is_none")]
     max_loops: Option<u32>,
 }
@@ -191,6 +203,8 @@ impl From<DocumentData> for Dag {
                     back: edge.back,
                     bend: edge.bend.map(|point| (point.x, point.y)),
                     shape: edge.shape,
+                    source_side: edge.source_side,
+                    target_side: edge.target_side,
                     max_loops: edge.max_loops,
                 })
                 .collect(),
@@ -247,6 +261,8 @@ impl From<&Dag> for DocumentData {
                     back: edge.back,
                     bend: edge.bend.map(|(x, y)| PointData { x, y }),
                     shape: edge.shape,
+                    source_side: edge.source_side,
+                    target_side: edge.target_side,
                     max_loops: edge.max_loops,
                 })
                 .collect(),

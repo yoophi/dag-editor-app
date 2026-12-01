@@ -1,3 +1,4 @@
+import { SideHandles } from "./side-handles";
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
 import { useEffect } from "react";
 import { Check, Play } from "lucide-react";
@@ -31,6 +32,7 @@ export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
       <Handle type="target" position={sides.target} />
       <Handle type="source" id={right} position={Position.Right} />
       <Handle type="source" id={bottom} position={Position.Bottom} />
+      <SideHandles condition />
       <span className="condition-node-branch" data-side="right">{branchLabels[right]}</span>
       <span className="condition-node-branch" data-side="bottom">{branchLabels[bottom]}</span>
     </div>

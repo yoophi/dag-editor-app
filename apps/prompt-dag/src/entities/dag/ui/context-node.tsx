@@ -1,3 +1,4 @@
+import { SideHandles } from "./side-handles";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { StickyNote } from "lucide-react";
 import type { DagNode } from "../model/document";
@@ -15,6 +16,7 @@ export function ContextNode({ id, data }: NodeProps<DagNode>) {
         <p>{data.prompt}</p>
       </div>
       <Handle type="source" position={Position.Right} />
+      <SideHandles sourceOnly />
     </div>
   );
 }

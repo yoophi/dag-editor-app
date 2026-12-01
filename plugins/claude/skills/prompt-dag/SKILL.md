@@ -1,6 +1,6 @@
 ---
 name: prompt-dag
-description: Read and edit the work plan the user is drawing in the PromptDAG desktop app, with the prompt-dag MCP tools get_dag, set_dag, add_node, update_node, connect and remove. Use when the prompt-dag MCP server is connected and the user asks to show, plan, design or update work as a DAG ("dag에 표시", "계획을 dag로", "prompt-dag에 추가"), or to carry out the plan that is on the canvas.
+description: Read and edit the work plan the user is drawing in the PromptDAG desktop app, with the prompt-dag MCP tools get_dag, set_dag, add_node, update_node, connect, update_edge and fit_view. Use when the prompt-dag MCP server is connected and the user asks to show, plan, design or update work as a DAG ("dag에 표시", "계획을 dag로", "prompt-dag에 추가"), or to carry out the plan that is on the canvas.
 ---
 
 # PromptDAG
@@ -15,7 +15,8 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 - 사용자의 기존 계획을 편집할 때는 `list_windows`에서 ID, 제목, 경로, 노드 수를 보고 지정한 창을 찾는다. 여러 창 중 어느 것인지 구별하기 어려우면 사용자에게 확인한다.
 - 새 계획을 독립적으로 작업할 때는 `open_window`로 내 창을 열고 반환된 `id`를 사용한다.
-- 사용자에게 특정 창을 보여 줄 때는 `focus_window`, 창을 정리하라는 요청에는 `close_all_windows`를 쓴다. 저장하지 않은 창은 사용자가 닫기를 거절할 수 있으니 이후 `list_windows`로 남은 창을 확인한다.
+- 특정 창을 앞에 보여 줄 때는 `focus_window`, 한 창을 닫을 때는 `close_window`에 대상 `window`와 알고 있는 `documentId`를 보낸다. `blocked`이면 반환된 이유를 확인한다. 미저장 변경이나 입력을 저장하거나, 사용자가 폐기 여부를 직접 선택하려면 같은 대상에 `confirm: true`를 보낸다. 진행 중인 에이전트 요청은 완료나 취소를 기다린다.
+- `closing`은 닫기 시작, `confirmation_requested`는 사용자 선택 대기다. `list_windows`에서 대상 창이 사라졌을 때 닫힘으로 보고한다. 모든 창을 닫아 달라는 요청에만 `close_all_windows`를 쓴다.
 - 이후 `get_instructions`, `get_dag`, `set_dag`와 부분 수정 도구를 부를 때마다 같은 ID를 인자에 넣는다(예: `{"window":"w-2"}`). 창이 하나일 때만 생략할 수 있다.
 
 ## 먼저 읽는다
@@ -31,6 +32,7 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 | 작업 하나 추가 | `add_node` (`after`에 앞 작업의 id를 주면 선까지 이어진다) |
 | 제목·프롬프트·색 수정 | `update_node` (준 필드만 바뀐다) |
 | 의존 관계 추가 | `connect` |
+| 기존 선의 곡률·직각 경유점·양 끝의 접속 면 조정 | `update_edge` |
 | 노드나 선 삭제 | `remove` |
 | 새 계획을 처음부터 올리기, 서브 DAG 안쪽 수정 | `set_dag` |
 
@@ -68,18 +70,23 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 - 순환은 거부된다. 반복이 필요하면 조건의 분기를 앞 단계로 돌려보내고 `back: true`를 준다. `maxLoops`(1~100)로 상한을 두면 프롬프트에 "최대 N회"가 적힌다. "3회 넘으면 멈춘다" 같은 말을 프롬프트 문장에 쓰지 말고 이 필드에 넣는다.
 - 서브 DAG는 들어오는 곳과 나가는 곳이 하나씩이어야 한다: 안쪽의 첫 작업과 마지막 작업이 하나씩.
 
+- 기존 선은 `source`와 `target` 노드 ID로 찾는다. `update_edge`에 바꿀 값만 보낸다. `sourceSide`와 `targetSide`는 각각 `top`, `right`, `bottom`, `left` 중 하나이고, `null`이면 그 끝만 자동 배치로 돌아간다. 새 선은 `connect`에 같은 모양 필드를 줄 수 있다.
+- `bend`의 `x`, `y`는 양 끝점의 중점에서 잰 캔버스 좌표 차이다. 예를 들어 `{"source":"build","target":"test","shape":"curve","bend":{"x":0,"y":-80}}`은 곡선 중앙을 80만큼 올린다. 두 노드 위로 직각선을 우회시키려면 `{"source":"build","target":"test","shape":"step","sourceSide":"top","targetSide":"top","bend":{"x":0,"y":-80}}`을 쓴다. `bend: null`은 수동 경유점을 해제한다.
+
 ## 배치
 
 `set_dag`와 `add_node`의 `x`, `y`는 노드 왼쪽 위 좌표다. 사용자가 읽기 좋게 놓는다.
 
 - **가로 흐름**: 이어지는 작업을 x로 240씩 벌리고, 병렬 작업은 y로 120씩 벌린다. 조건 노드는 키가 커서 y를 28쯤 올려 놓는다.
 - **세로 스택**: 차례로 하는 작업을 한 열에 y로 130씩 쌓고, 독립된 흐름은 x로 320 떨어진 다른 열에 둔다. 사용자가 "스택으로", "순차 작업은 세로로"라고 하면 이 방식이다.
+- 선을 따라 출발점에서 화살표까지 읽을 수 있도록 노드 사이에 통로를 둔다. 긴 의존선과 되돌아가는 분기는 노드 묶음의 바깥으로 돌리고, 여러 선이 같은 구간을 공유하면 통로를 나눈다. 선이나 분기 이름이 중간 노드 뒤에 가려지면 접속 면과 경유점을 `update_edge`로 옮긴다.
+- 계획을 사용자에게 보여 줄 때는 **전체 화면 맞춤을 기본값**으로 한다. 처음 표시하거나 노드·연결선 배치를 고친 뒤 대상 문서에 `fit_view`를 호출해 전체 그래프가 캔버스를 채우도록 한다. 사용자가 특정 부분을 확대해 보거나 현재 배율을 유지해 달라고 하면 그 요청을 따른다.
 - 관련된 노드 묶음에는 `blocks`로 배경을 깔 수 있다: 노드들을 24쯤 여유 있게 덮는 사각형에 `title`과 `color`(#rrggbb).
 - 진행 상황을 보여 줄 때는 노드 `color`로 구분하고 범례를 `note` 노드에 적는다. 프롬프트에 섞이지 않는다.
 
 ## 읽어 온 값은 그대로 돌려준다
 
-`get_dag`가 준 `bend`, `shape`, `thenDown`, `locked`, `blocks`는 사용자가 화면에서 정한 모양이다. `set_dag`로 다시 보낼 때 빼거나 바꾸지 않는다.
+`get_dag`가 준 `sourceSide`, `targetSide`, `bend`, `shape`, `thenDown`, `locked`, `blocks`는 사용자가 화면에서 정한 모양이다. `set_dag`로 다시 보낼 때 빼거나 바꾸지 않는다.
 
 ## 지킬 것
 

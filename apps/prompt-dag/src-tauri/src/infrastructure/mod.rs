@@ -201,7 +201,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = FileStore::new(directory.path().join("test.dag.json"));
         let mut document = parse(
-            r##"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","shape":"step"},{"source":"b","target":"a","branch":"no","back":true,"maxLoops":3,"bend":{"x":12.5,"y":-80}}],"blocks":[{"id":"g","title":"검증 구간","color":"#7c9cbf","x":-24,"y":-44,"width":400,"height":160,"locked":true}]}"##,
+            r##"{"version":1,"nodes":[{"id":"a","title":"분석","prompt":"요구사항을 정리한다","x":0,"y":0},{"id":"b","kind":"condition","title":"통과?","x":240.5,"y":-10},{"id":"c","title":"보고","x":480,"y":0}],"edges":[{"source":"a","target":"b"},{"source":"b","target":"c","branch":"yes","shape":"step","sourceSide":"bottom","targetSide":"left"},{"source":"b","target":"a","branch":"no","back":true,"maxLoops":3,"bend":{"x":12.5,"y":-80}}],"blocks":[{"id":"g","title":"검증 구간","color":"#7c9cbf","x":-24,"y":-44,"width":400,"height":160,"locked":true}]}"##,
         );
 
         save_document(&store, &document).unwrap();
@@ -228,6 +228,8 @@ mod tests {
             branch: None,
             back: false,
             bend: None,
+            source_side: None,
+            target_side: None,
             shape: crate::domain::Shape::Curve,
             max_loops: None,
         });
@@ -290,7 +292,7 @@ mod tests {
         let path = directory.path().join("test.dag.yaml");
         let store = FileStore::new(path.clone());
         let document = parse(
-            r##"{"version":1,"nodes":[{"id":"ok","kind":"condition","thenDown":true,"title":"모두 통과?","prompt":"실패가 없는지 판단한다.\n3회 반복해도 안 되면 멈춘다.","x":0,"y":0},{"id":"fix","title":"수정: 원인만","x":-240,"y":28,"color":"#ffe08a","status":"doing"},{"id":"rule","kind":"context","title":"규칙","prompt":"원인만 고친다","x":-480,"y":28},{"id":"g","kind":"subdag","title":"묶음","x":240,"y":0,"dag":{"nodes":[{"id":"in","title":"안쪽","x":0,"y":0}],"edges":[]}}],"edges":[{"source":"fix","target":"ok","shape":"step"},{"source":"rule","target":"fix"},{"source":"ok","target":"fix","branch":"no","back":true,"bend":{"x":0,"y":90}},{"source":"ok","target":"g","branch":"yes"}],"blocks":[{"id":"b","title":"반복 구간","color":"#7c9cbf","x":-264,"y":-44,"width":480,"height":180,"locked":true}]}"##,
+            r##"{"version":1,"nodes":[{"id":"ok","kind":"condition","thenDown":true,"title":"모두 통과?","prompt":"실패가 없는지 판단한다.\n3회 반복해도 안 되면 멈춘다.","x":0,"y":0},{"id":"fix","title":"수정: 원인만","x":-240,"y":28,"color":"#ffe08a","status":"doing"},{"id":"rule","kind":"context","title":"규칙","prompt":"원인만 고친다","x":-480,"y":28},{"id":"g","kind":"subdag","title":"묶음","x":240,"y":0,"dag":{"nodes":[{"id":"in","title":"안쪽","x":0,"y":0}],"edges":[]}}],"edges":[{"source":"fix","target":"ok","shape":"step","sourceSide":"top","targetSide":"right"},{"source":"rule","target":"fix"},{"source":"ok","target":"fix","branch":"no","back":true,"bend":{"x":0,"y":90}},{"source":"ok","target":"g","branch":"yes"}],"blocks":[{"id":"b","title":"반복 구간","color":"#7c9cbf","x":-264,"y":-44,"width":480,"height":180,"locked":true}]}"##,
         );
         save_document(&store, &document).unwrap();
         assert_eq!(open_document(&store).unwrap(), document);

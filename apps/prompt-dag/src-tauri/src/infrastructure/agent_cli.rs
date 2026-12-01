@@ -42,6 +42,8 @@ const DOCUMENT_TOOLS: &[&str] = &[
     "get_dag",
     "add_node",
     "update_node",
+    "update_edge",
+    "fit_view",
     "connect",
     "remove",
     "set_dag",
