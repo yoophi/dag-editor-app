@@ -4,7 +4,7 @@ import {
 import { useContext, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { CanvasRun } from "./run-report";
 import { reportFor } from "../model/run-state";
-import type { DagEdge, Side } from "../model/document";
+import { showsProgress, type DagEdge, type Side } from "../model/document";
 import { outside, pinnedStep, portPoint } from "../model/edge-route";
 import { EdgeEndpoint } from "./edge-endpoint";
 import { stepRoute } from "../model/layout";
@@ -60,7 +60,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
     ends = { ...ends, targetX: point.x, targetY: point.y, targetPosition: targetSide as Position };
   }
   // how many of the two steps this line joins are finished, for the canvas's "finished work" view setting
-  const finished = Number(from?.data.status === "done") + Number(to?.data.status === "done");
+  const finished = Number(showsProgress(from?.type) && from?.data.status === "done") + Number(showsProgress(to?.type) && to?.data.status === "done");
   const { sourceX, sourceY, targetX, targetY } = ends;
   const stacked = ends.targetPosition === Position.Top;
   const midX = (sourceX + targetX) / 2;

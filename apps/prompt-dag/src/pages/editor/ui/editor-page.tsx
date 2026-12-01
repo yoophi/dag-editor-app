@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import { AgentPanel } from "./agent-panel";
 import "./editor-page.css";
@@ -219,7 +219,7 @@ export function EditorPage() {
             }}
             onNodeContextMenu={(event, node) => {
               event.preventDefault();
-              if (editor.locked && (node.type === "context" || node.type === "note")) return;
+              if (editor.locked && !showsProgress(node.type)) return;
               // blocks, sub DAGs and ghosts have no type to switch
               if (node.type === "task" || node.type === "condition" || node.type === "context" || node.type === "note" || node.type === "subdag") {
                 setMenu({ node: node.id, x: event.clientX, y: event.clientY });
@@ -296,7 +296,7 @@ export function EditorPage() {
           </SubdagsExpanded.Provider>
           </HoveredNode.Provider>
           </CanvasRun.Provider>
-          {menu && (!editor.locked || (menuNode && menuNode.type !== "context" && menuNode.type !== "note")) && (
+          {menu && (!editor.locked || (menuNode && showsProgress(menuNode.type))) && (
             <div
               className="editor-menu"
               role="menu"
@@ -325,7 +325,7 @@ export function EditorPage() {
                   <Icon size={15} /> {label}
                 </button>
               ))}
-              {menuNode && menuNode.type !== "context" && menuNode.type !== "note" && (
+              {menuNode && showsProgress(menuNode.type) && (
 <div className="editor-menu-states" role="group" aria-label="상태">
                   {nodeStates.map(([status, label, Icon]) => (
                     <button
@@ -453,7 +453,7 @@ export function EditorPage() {
                     </select>
                   </label>
                 )}
-                {editor.selected.type !== "context" && editor.selected.type !== "note" && (
+                {showsProgress(editor.selected.type) && (
                   <label>
                     상태
                     <select

@@ -17,6 +17,7 @@ export const branchLabels: Record<Branch, string> = { then: "참", else: "거짓
 export type Kind = "task" | "condition" | "subdag" | "context" | "note";
 /** How far a step is. A step with no status is still to do. */
 export type Status = "doing" | "done";
+export const showsProgress = (kind?: string) => kind === undefined || kind === "task" || kind === "subdag";
 export const statusLabels: Record<Status, string> = { doing: "진행 중", done: "완료" };
 /**
  * A `subdag` step carries a nested DAG in `dag` and is drawn as one box. With `each` it is a loop: its steps run once

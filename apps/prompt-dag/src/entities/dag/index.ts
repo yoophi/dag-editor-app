@@ -11,7 +11,7 @@ export { ContextNode } from "./ui/context-node";
 export { NoteNode } from "./ui/note-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
-  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, statusLabels, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, showsProgress, statusLabels, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
   starter, starterName, toDag, type AgentKind, type Workspace, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat, type Status,
 } from "./model/document";
 export { applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange } from "./model/document-binding";

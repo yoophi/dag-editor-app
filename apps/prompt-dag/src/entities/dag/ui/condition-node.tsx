@@ -1,7 +1,6 @@
 import { SideHandles } from "./side-handles";
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
 import { useEffect } from "react";
-import { Check, Play } from "lucide-react";
 import { branchLabels, type DagNode } from "../model/document";
 import { NodeFailure } from "./run-report";
 import { useNeighbourColor } from "./hovered";
@@ -20,14 +19,12 @@ export function ConditionNode({ id, data, selected }: NodeProps<DagNode>) {
   const refresh = useUpdateNodeInternals();
   useEffect(() => refresh(id), [id, data.thenDown, refresh]);
   return (
-    <div className="condition-node" data-near={Boolean(hoverColor)} data-done={data.status === "done"} data-status={data.status} data-selected={selected}>
+    <div className="condition-node" data-near={Boolean(hoverColor)} data-selected={selected}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" style={{ fill: hoverColor ?? data.color }} />
       </svg>
       <NodeFailure id={id} />
       <span className="node-id">{id}</span>
-      {data.status === "done" && <span className="node-done" role="img" aria-label="완료"><Check size={11} strokeWidth={3.5} /></span>}
-      {data.status === "doing" && <span className="node-done node-doing" role="img" aria-label="진행 중"><Play size={9} strokeWidth={3.5} fill="currentColor" /></span>}
       <span className="condition-node-title">{data.label}</span>
       <Handle type="target" position={sides.target} />
       <Handle type="source" id={right} position={Position.Right} />

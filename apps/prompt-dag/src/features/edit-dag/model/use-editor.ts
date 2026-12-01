@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, type EdgeChange, type NodeChange } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  agentRequestStatus, isActiveRequest, alignNodes, applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
+  agentRequestStatus, isActiveRequest, showsProgress, alignNodes, applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
   emptyRun, visibleRun, onCloseWindow, replyToClose, type CloseWindowRequest, getRunState, onRunState, setRunMode,
   connectionPort, boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument,
   starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type Status, type Workspace,
@@ -555,7 +555,7 @@ export function useEditor() {
     /** Sets how far a step is; no status means still to do. With the node in a selection, the whole selection follows. */
     setStatus: (id: string, status: Status | undefined) => setNodes((current) => {
       const withSelection = current.find((node) => node.id === id)?.selected;
-      return current.map((node) => (node.id === id || (withSelection && node.selected)) && node.type !== "block" && node.type !== "context" && node.type !== "note" && !isGhost(node.id)
+      return current.map((node) => (node.id === id || (withSelection && node.selected)) && showsProgress(node.type) && !isGhost(node.id)
         ? { ...node, data: { ...node.data, status } }
         : node);
     }),
