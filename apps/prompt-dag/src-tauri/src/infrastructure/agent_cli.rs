@@ -1,12 +1,15 @@
-use crate::{application::agent_requests::RequestError, domain::AgentKind};
+use crate::{
+    application::agent_requests::{AgentJob, RequestError},
+    domain::AgentKind,
+};
 use serde_json::{json, Value};
 use std::{
     env, fs,
     io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    process::{Child, Command},
+    process::{Child, Command, ExitStatus},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Debug)]
@@ -47,6 +50,7 @@ const DOCUMENT_TOOLS: &[&str] = &[
 ];
 
 const SERVER: &str = "promptdag_document";
+const CLI_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_OUTPUT: u64 = 64 * 1024 * 1024;
 
 fn cli_command(
@@ -117,44 +121,134 @@ fn cli_command(
     Ok(command)
 }
 
-#[cfg(unix)]
-fn worker_group() -> Option<u32> {
-    let pid = std::process::id();
-    // SAFETY: getpgrp takes no arguments and only reports our own group.
-    let group = unsafe { libc::getpgrp() };
-    (group == pid as libc::pid_t
-        && env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--agent-worker")))
-    .then_some(pid)
+/// On Unix the CLI is its own process group leader. Keep its PID reserved until we
+/// have killed any remaining group members, even when the leader exited successfully.
+struct CliChild {
+    child: Child,
+    cleaned: bool,
 }
 
-fn terminate(child: &mut Child) {
-    #[cfg(unix)]
-    // SAFETY: the app gives its worker a dedicated group. A standalone adapter gives its
-    // child a dedicated group instead. Killing either group cannot signal the desktop app.
-    unsafe {
-        libc::kill(
-            -(worker_group().unwrap_or(child.id()) as libc::pid_t),
-            libc::SIGKILL,
-        );
+impl CliChild {
+    fn spawn(command: &mut Command) -> io::Result<Self> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        command.spawn().map(|child| Self {
+            child,
+            cleaned: false,
+        })
     }
-    #[cfg(windows)]
+
+    #[cfg(unix)]
+    fn exited(&mut self) -> io::Result<bool> {
+        // SAFETY: waitid writes to siginfo; with WNOWAIT it observes our child without
+        // reaping it. With WNOHANG no event leaves si_pid zero.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            let result = libc::waitid(
+                libc::P_PID,
+                self.child.id() as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            );
+            if result == -1 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    return Ok(false);
+                }
+                return Err(error);
+            }
+            Ok(info.si_pid() != 0)
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn exited(&mut self) -> io::Result<bool> {
+        self.child.try_wait().map(|status| status.is_some())
+    }
+
+    fn wait(
+        mut self,
+        timeout: Duration,
+        output_size: impl Fn() -> io::Result<u64>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<ExitStatus, RequestError> {
+        let started = Instant::now();
+        loop {
+            if cancelled() {
+                return Err(RequestError::uncertain(
+                    "에이전트 실행이 중단되었습니다. 다시 실행하기 전에 문서를 확인하세요.",
+                ));
+            }
+            if output_size().map_err(RequestError::uncertain)? > MAX_OUTPUT {
+                return Err(RequestError::uncertain(
+                    "에이전트 출력 한도를 초과했습니다. 문서의 실행 결과를 확인하세요.",
+                ));
+            }
+            if self.exited().map_err(RequestError::uncertain)? {
+                return self.reap().map_err(RequestError::uncertain);
+            }
+            if started.elapsed() >= timeout {
+                return Err(RequestError::uncertain(format!("에이전트 실행 제한 시간({}초)을 초과했습니다. 문서를 확인한 뒤 다시 전송하세요.", timeout.as_secs_f64())));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn reap(&mut self) -> io::Result<ExitStatus> {
+        self.cleaned = true;
+        #[cfg(unix)]
+        kill_cli_group(self.child.id());
+        #[cfg(windows)]
+        if self.child.try_wait().is_ok_and(|status| status.is_none()) {
+            kill_cli_group(self.child.id());
+        }
+        // Child::kill is a no-op if Windows already reaped a normally exited child.
+        let _ = self.child.kill();
+        self.child.wait()
+    }
+}
+
+#[cfg(unix)]
+pub(super) fn kill_cli_group(pid: u32) {
+    if let Ok(pgid @ 2..) = libc::pid_t::try_from(pid) {
+        // SAFETY: the spawned CLI identifies its own process group. A negative group
+        // id targets its descendants without also signaling their worker.
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn kill_cli_group(pid: u32) {
     let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID"])
-        .arg(child.id().to_string())
+        .arg(pid.to_string())
         .output();
-    let _ = child.kill();
-    let _ = child.wait();
+}
+
+impl Drop for CliChild {
+    fn drop(&mut self) {
+        if !self.cleaned {
+            let _ = self.reap();
+        }
+    }
 }
 
 pub fn run_agent(
-    agent: AgentKind,
-    directory: &Path,
-    existing_session: Option<&str>,
-    prompt: &str,
-    endpoint: &str,
-    document_id: &str,
+    job: &AgentJob,
+    on_started: impl FnOnce(u32) -> Result<(), String>,
     cancelled: impl Fn() -> bool,
 ) -> Result<AgentReply, RequestError> {
+    let agent = job.agent;
+    let directory = Path::new(&job.directory);
+    let existing_session = job.session_id.as_deref();
+    let endpoint = &job.endpoint;
+    let document_id = &job.document_id;
+    let prompt = &job.prompt;
     if !directory.is_absolute() || !directory.is_dir() {
         return Err(RequestError::failed(
             "작업 폴더를 찾을 수 없습니다. 작업 폴더를 다시 선택하세요.",
@@ -184,49 +278,24 @@ pub fn run_agent(
         .stdin(stdin)
         .stdout(stdout.try_clone().map_err(RequestError::failed)?)
         .stderr(stderr.try_clone().map_err(RequestError::failed)?);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        if worker_group().is_none() {
-            command.process_group(0);
-        }
-    }
     if cancelled() {
         return Err(RequestError::failed(
             "대상 문서가 변경되어 요청을 취소했습니다.",
         ));
     }
-    let mut child = command
-        .spawn()
+    let child = CliChild::spawn(&mut command)
         .map_err(|e| RequestError::failed(format!("{agent:?} 실행 실패: {e}")))?;
-    let status = loop {
-        if cancelled() {
-            terminate(&mut child);
-            return Err(RequestError::uncertain(
-                "에이전트 실행이 중단되었습니다. 다시 실행하기 전에 문서를 확인하세요.",
-            ));
-        }
-        if stdout
-            .metadata()
-            .and_then(|out| stderr.metadata().map(|err| out.len() + err.len()))
-            .is_ok_and(|size| size > MAX_OUTPUT)
-        {
-            terminate(&mut child);
-            return Err(RequestError::uncertain(
-                "에이전트 출력 한도를 초과했습니다. 문서의 실행 결과를 확인하세요.",
-            ));
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => thread::sleep(Duration::from_millis(100)),
-            Err(e) => {
-                terminate(&mut child);
-                return Err(RequestError::uncertain(format!(
-                    "에이전트 실행 결과를 확인할 수 없습니다: {e}"
-                )));
-            }
-        }
-    };
+    on_started(child.child.id()).map_err(RequestError::uncertain)?;
+    let status = child.wait(
+        CLI_TIMEOUT,
+        || {
+            Ok(stdout
+                .metadata()?
+                .len()
+                .saturating_add(stderr.metadata()?.len()))
+        },
+        cancelled,
+    )?;
     if status.code().is_none() {
         return Err(RequestError::uncertain(format!(
             "{agent:?} 실행이 중단되었습니다 ({status}). 문서를 확인하세요."

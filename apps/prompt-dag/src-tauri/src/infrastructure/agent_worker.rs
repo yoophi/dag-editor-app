@@ -5,7 +5,6 @@ use crate::application::agent_requests::{AgentJob, AgentRequests, RequestError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     io::{self, BufRead, BufReader, Write},
-    path::Path,
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -26,6 +25,10 @@ enum WorkerMessage {
     },
     Claim {
         request_id: String,
+    },
+    Started {
+        request_id: String,
+        pid: u32,
     },
     Completed {
         request_id: String,
@@ -102,12 +105,16 @@ pub fn run_stdio() -> Result<(), String> {
                     break;
                 }
                 let reply = run_agent(
-                    job.agent,
-                    Path::new(&job.directory),
-                    job.session_id.as_deref(),
-                    &job.prompt,
-                    &job.endpoint,
-                    &job.document_id,
+                    &job,
+                    |pid| {
+                        send(
+                            &mut output,
+                            &WorkerMessage::Started {
+                                request_id: request_id.clone(),
+                                pid,
+                            },
+                        )
+                    },
                     || cancelled.load(Ordering::Acquire),
                 );
                 let message = match reply {
@@ -118,9 +125,7 @@ pub fn run_stdio() -> Result<(), String> {
                     },
                     Err(error) => WorkerMessage::Failed { request_id, error },
                 };
-                if !cancelled.load(Ordering::Acquire) {
-                    send(&mut output, &message)?;
-                }
+                send(&mut output, &message)?;
             }
             Err(_) => break,
             Ok(AppMessage::Run(_)) => return Err("워커 조회 응답을 읽을 수 없습니다.".into()),
@@ -180,26 +185,31 @@ fn run_process(
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || receive(BufReader::new(output), |msg| tx.send(msg).is_ok()));
     // Pump owns stdin so the child observes EOF before we wait for its cleanup.
-    let result = serve(queue, generation, on_session, input, &rx);
-    // If the observer itself died, its CLI might still be running. On Unix the
-    // worker's group ID remains reserved by its unreaped child PID.
-    if result.is_err() {
-        kill_worker_tree(&mut child);
-    }
-    reap(&mut child);
+    let mut active_cli = None;
+    let result = serve(queue, generation, on_session, input, &rx, &mut active_cli);
+    // serve dropped stdin. A healthy worker will cancel and reap the CLI itself.
+    reap(&mut child, active_cli);
     result
 }
 
-fn reap(child: &mut Child) {
+fn reap(child: &mut Child, active_cli: Option<u32>) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        if let Ok(Some(_)) = child.try_wait() {
+        if let Ok(Some(status)) = child.try_wait() {
+            if !status.success() {
+                if let Some(pid) = active_cli {
+                    super::agent_cli::kill_cli_group(pid);
+                }
+            }
             return;
         }
         if Instant::now() >= deadline {
             break;
         }
         thread::sleep(CHECK_STOP);
+    }
+    if let Some(pid) = active_cli {
+        super::agent_cli::kill_cli_group(pid);
     }
     kill_worker_tree(child);
     let _ = child.wait();
@@ -223,6 +233,7 @@ fn serve(
     on_session: &impl Fn(u64, &AgentJob, &str) -> Result<(), String>,
     mut input: impl Write,
     rx: &mpsc::Receiver<WorkerMessage>,
+    active_cli: &mut Option<u32>,
 ) -> Result<(), String> {
     let mut running: Option<AgentJob> = None;
     while queue.is_current(generation) {
@@ -251,6 +262,17 @@ fn serve(
                 send(&mut input, &AppMessage::Run(job.clone()))?;
                 running = Some(job);
             }
+            WorkerMessage::Started { request_id, pid } => {
+                if pid < 2
+                    || active_cli.is_some()
+                    || running
+                        .as_ref()
+                        .is_none_or(|job| job.request_id != request_id)
+                {
+                    return Err("알 수 없는 CLI 시작 알림입니다.".into());
+                }
+                *active_cli = Some(pid);
+            }
             WorkerMessage::Completed {
                 request_id,
                 session_id,
@@ -260,6 +282,7 @@ fn serve(
                     .take()
                     .filter(|job| job.request_id == request_id)
                     .ok_or_else(|| "알 수 없는 워커 응답입니다.".to_owned())?;
+                *active_cli = None;
                 let result = on_session(generation, &job, &session_id)
                     .map(|()| text)
                     .map_err(RequestError::uncertain);
@@ -272,9 +295,45 @@ fn serve(
                 {
                     return Err("알 수 없는 워커 오류입니다.".into());
                 }
+                *active_cli = None;
                 queue.finish(generation, &request_id, Err(error));
             }
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+
+    #[test]
+    fn reaps_registered_cli_when_the_worker_dies_abruptly() {
+        let mut worker = Command::new("/bin/sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut cli = Command::new("/bin/sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        worker.kill().unwrap();
+        reap(&mut worker, Some(cli.id()));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(status) = cli.try_wait().unwrap() {
+                assert!(!status.success());
+                break;
+            }
+            if Instant::now() >= deadline {
+                let _ = cli.kill();
+                let _ = cli.wait();
+                panic!("the registered CLI survived worker death");
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }

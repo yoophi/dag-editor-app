@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +20,8 @@ def main(binary):
         cli.write_text(
             "#!/bin/sh\necho run >>calls\n"
             "if test -f block; then sleep 120 & echo $! >grandchild; echo $$ >childpid; wait; exit; fi\n"
+            "if test -f background; then sleep 120 & echo $! >grandchild; fi\n"
+            "if test -f oversize; then dd if=/dev/zero bs=1048576 count=65 2>/dev/null; exec sleep 120; fi\n"
             "if test -f truncated; then echo '{'; exit 0; fi\n"
             "if test -f expired; then echo 'No conversation found with session ID' >&2; exit 1; fi\n"
             f"echo '{json.dumps(reply)}'\n"
@@ -48,47 +49,65 @@ def main(binary):
                     "prompt": "line one\nline two", "endpoint": "http://127.0.0.1:1/mcp",
                 }})
 
+                started = receive()["Started"]
+                assert started["request_id"] == request_id and started["pid"] > 1
+                return started["pid"]
+
+            def assert_stopped(pid):
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return
+                    # A container's init may delay reaping dead orphans.
+                    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+                    if not state.stdout.strip() or state.stdout.strip().startswith("Z"):
+                        return
+                    time.sleep(0.025)
+                raise AssertionError(f"CLI process {pid} survived cleanup")
+
             try:
                 assert receive() == {"Poll": {"after": 0}}
                 send({"Changes": {"cursor": 1, "request_id": None}})
                 assert receive() == {"Poll": {"after": 1}}
                 assert not (root / "calls").exists()
 
+                (root / "background").touch()
                 offer(2, "first", None)
                 assert receive() == {"Completed": {
                     "request_id": "first", "session_id": session, "text": "ack",
                 }}
                 assert receive() == {"Poll": {"after": 2}}
                 assert (root / "calls").read_text() == "run\n"
+                assert_stopped(int((root / "grandchild").read_text()))
+                (root / "background").unlink()
 
-                for cursor, marker, certainty in [(3, "truncated", "Uncertain"), (4, "expired", "Failed")]:
+                for cursor, marker, certainty in [(3, "truncated", "Uncertain"), (4, "expired", "Failed"), (5, "oversize", "Uncertain")]:
                     (root / marker).touch()
                     offer(cursor, marker, session)
                     message = receive()["Failed"]
                     assert message["request_id"] == marker and certainty in message["error"], message
+                    if marker == "oversize":
+                        assert "출력 한도" in message["error"][certainty]
                     assert receive() == {"Poll": {"after": cursor}}
                     (root / marker).unlink()
 
                 (root / "block").touch()
-                offer(5, "cancel", session)
+                cli_pid = offer(6, "cancel", session)
                 deadline = time.monotonic() + 5
                 while not (root / "childpid").exists() and time.monotonic() < deadline:
                     time.sleep(0.025)
                 pids = [int((root / filename).read_text()) for filename in ("childpid", "grandchild")]
-                assert all(os.getpgid(pid) == worker.pid for pid in pids)
+                assert worker.pid != cli_pid and cli_pid == pids[0]
+                assert all(os.getpgid(pid) == cli_pid for pid in pids)
                 start = time.monotonic()
                 worker.stdin.close()
-                assert worker.wait(timeout=5) in (0, -signal.SIGKILL)
+                cancelled = receive()["Failed"]
+                assert cancelled["request_id"] == "cancel" and "중단" in cancelled["error"]["Uncertain"]
+                assert worker.wait(timeout=5) == 0
                 for pid in pids:
-                    # OS orphan reaping can finish a little after the worker's wait().
-                    while time.monotonic() - start < 5:
-                        try:
-                            os.kill(pid, 0)
-                        except ProcessLookupError:
-                            break
-                        time.sleep(0.025)
-                    else:
-                        raise AssertionError("The coding CLI or its descendant survived cancellation")
+                    assert_stopped(pid)
                 print(f"Worker IPC passed, active CLI stopped in {(time.monotonic()-start)*1000:.1f} ms")
             finally:
                 worker.stdin.close()

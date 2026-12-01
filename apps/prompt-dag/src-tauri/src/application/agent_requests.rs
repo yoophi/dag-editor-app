@@ -124,6 +124,32 @@ impl AgentRequests {
         self.changed.notify_all();
     }
 
+    pub fn cancel(&self, request_id: &str) -> Result<RequestStatus, String> {
+        let mut state = self.state.lock().unwrap();
+        let status = state
+            .status
+            .as_mut()
+            .filter(|s| s.request_id == request_id)
+            .ok_or("취소할 요청을 찾을 수 없습니다.")?;
+        let (phase, message) = match status.state {
+            RequestPhase::Queued => (RequestPhase::Failed, "실행 전에 취소했습니다."),
+            RequestPhase::Running => (
+                RequestPhase::Uncertain,
+                "실행을 취소했습니다. 이미 반영된 변경을 확인하세요.",
+            ),
+            _ => return Ok(status.clone()),
+        };
+        status.state = phase;
+        status.message = Some(message.into());
+        let result = status.clone();
+        state.generation += 1;
+        state.worker_active = false;
+        state.cursor += 1;
+        state.job = None;
+        self.changed.notify_all();
+        Ok(result)
+    }
+
     pub fn reset(&self) {
         let mut state = self.state.lock().unwrap();
         state.generation += 1;
@@ -267,6 +293,30 @@ mod tests {
             session_id: None,
             endpoint: "http://127.0.0.1:7439/mcp".into(),
         }
+    }
+
+    #[test]
+    fn cancellation_invalidates_only_the_requested_worker_generation() {
+        let requests = AgentRequests::default();
+        let (_, epoch) = requests.submit(job("queued")).unwrap();
+        assert_eq!(
+            requests.cancel("queued").unwrap().state,
+            RequestPhase::Failed
+        );
+        assert!(requests.claim(epoch.unwrap(), "queued").is_none());
+        let (_, epoch) = requests.submit(job("running")).unwrap();
+        let epoch = epoch.unwrap();
+        requests.claim(epoch, "running").unwrap();
+        assert!(requests.cancel("queued").is_err());
+        assert!(requests.is_running(epoch, "running"));
+        assert_eq!(
+            requests.cancel("running").unwrap().state,
+            RequestPhase::Uncertain
+        );
+        requests.finish(epoch, "running", Ok("late".into()));
+        assert_eq!(requests.status().unwrap().state, RequestPhase::Uncertain);
+        let (_, next) = requests.submit(job("next")).unwrap();
+        assert!(requests.claim(next.unwrap(), "next").is_some());
     }
 
     #[test]

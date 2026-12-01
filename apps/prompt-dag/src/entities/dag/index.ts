@@ -16,3 +16,4 @@ export {
 } from "./model/document";
 export { applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange } from "./model/document-binding";
 export { formatAgentRequest } from "./model/agent-request";
+export { agentRequestStatus, isActiveRequest, type RequestStatus } from "./api/agent-requests";

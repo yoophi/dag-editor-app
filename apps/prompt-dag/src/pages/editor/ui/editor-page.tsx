@@ -365,7 +365,7 @@ export function EditorPage() {
             <Button variant="ghost" type="button" role="tab" aria-selected={tab === "prompt"} onClick={() => setTab("prompt")}>실행 프롬프트</Button>
             <Button variant="ghost" type="button" role="tab" aria-selected={tab === "agent"} onClick={() => setTab("agent")}>에이전트</Button>
           </div>
-          <AgentPanel key={editor.dag.documentId} editor={editor} visible={tab === "agent"} />
+          <AgentPanel key={`${editor.dag.documentId}:${editor.documentGeneration}`} editor={editor} visible={tab === "agent"} />
           {tab === "inspector" && (
           <section role="tabpanel" aria-label="선택한 작업">
             <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트", note: "선택한 노트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>

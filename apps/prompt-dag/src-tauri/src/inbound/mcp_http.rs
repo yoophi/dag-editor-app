@@ -251,7 +251,17 @@ struct WindowTools {
     shell: Box<dyn WindowShell>,
 }
 
-fn call(server: &WindowTools, params: &Value, request: Option<&str>) -> Result<String, String> {
+#[derive(Clone, Copy)]
+struct RequestScope<'a> {
+    window: &'a str,
+    id: &'a str,
+}
+
+fn call(
+    server: &WindowTools,
+    params: &Value,
+    request: Option<RequestScope<'_>>,
+) -> Result<String, String> {
     let name = params["name"].as_str().unwrap_or("");
     if request.is_some()
         && matches!(
@@ -338,10 +348,17 @@ fn call(server: &WindowTools, params: &Value, request: Option<&str>) -> Result<S
                 .into(),
         );
     }
+    let window = match request {
+        Some(scope) if window.is_some_and(|window| window != scope.window) => {
+            return Err("직접 전송한 창에서만 이 요청을 사용할 수 있습니다.".into());
+        }
+        Some(scope) => Some(scope.window),
+        None => window,
+    };
     server.windows.with_target(window, document, |_, live| {
         if let Some(request) = request {
             let authorized = live.requests.status().is_some_and(|s| {
-                s.request_id == request
+                s.request_id == request.id
                     && Some(s.document_id.as_str()) == document
                     && s.state == crate::application::agent_requests::RequestPhase::Running
             });
@@ -542,7 +559,12 @@ fn count(document: &Value, list: &str) -> usize {
 }
 
 /// One JSON-RPC message in, one out. `None` for notifications.
-fn rpc(live: &WindowTools, req: &Value, modern: bool, request: Option<&str>) -> Option<Value> {
+fn rpc(
+    live: &WindowTools,
+    req: &Value,
+    modern: bool,
+    request: Option<RequestScope<'_>>,
+) -> Option<Value> {
     let id = req.get("id")?;
     let method = req["method"].as_str().unwrap_or("");
     let server_info = json!({ "name": "prompt-dag", "version": env!("CARGO_PKG_VERSION") });
@@ -594,18 +616,26 @@ async fn mcp(
 
 async fn agent_mcp(
     State(live): State<Arc<WindowTools>>,
-    axum::extract::Path(request): axum::extract::Path<String>,
+    axum::extract::Path((window, request)): axum::extract::Path<(String, String)>,
     headers: HeaderMap,
     Json(req): Json<Value>,
 ) -> Response {
-    mcp_response(&live, headers, req, Some(&request))
+    mcp_response(
+        &live,
+        headers,
+        req,
+        Some(RequestScope {
+            window: &window,
+            id: &request,
+        }),
+    )
 }
 
 fn mcp_response(
     live: &WindowTools,
     headers: HeaderMap,
     req: Value,
-    request: Option<&str>,
+    request: Option<RequestScope<'_>>,
 ) -> Response {
     // browsers always send Origin on cross-site POSTs and agents never do: keeps web pages from writing here
     if headers.contains_key("origin") {
@@ -635,7 +665,7 @@ fn mcp_response(
 pub fn router(windows: Arc<DocumentWindows>, shell: impl WindowShell + 'static) -> Router {
     Router::new()
         .route("/mcp", post(mcp))
-        .route("/mcp/request/{request}", post(agent_mcp))
+        .route("/mcp/request/{window}/{request}", post(agent_mcp))
         .with_state(Arc::new(WindowTools {
             windows,
             shell: Box::new(shell),
@@ -859,7 +889,15 @@ mod tests {
             .unwrap();
         assert_ne!(version, prior_version);
         let add = json!({"name":"add_node","arguments":{"documentId":id,"expectedVersion":version,"id":"check","title":"검증"}});
-        assert!(call(&server, &add, Some("obsolete-request")).is_err());
+        assert!(call(
+            &server,
+            &add,
+            Some(RequestScope {
+                window: &new_window,
+                id: "obsolete-request"
+            })
+        )
+        .is_err());
         call(&server, &add, None).unwrap();
         let stale = json!({"name":"update_node","arguments":{"documentId":id,"expectedVersion":version,"id":"check","title":"변경"}});
         assert!(call(&server, &stale, None).is_err());
@@ -885,6 +923,51 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn direct_request_follows_its_originating_window_when_uuids_are_duplicated() {
+        use crate::{application::agent_requests::AgentJob, domain::AgentKind};
+        let server = server();
+        let other = server.shell.open().unwrap();
+        let mut graph = Dag::empty();
+        graph.ensure_document_id();
+        let uuid = graph.document_id.clone().unwrap();
+        let first = server.windows.get("w-1").unwrap();
+        let second = server.windows.get(&other).unwrap();
+        for live in [&first, &second] {
+            live.sync(graph.clone(), Default::default(), None, 0)
+                .unwrap();
+        }
+        let job = AgentJob {
+            request_id: "direct".into(),
+            document_id: uuid.clone(),
+            agent: AgentKind::Pi,
+            directory: "/project".into(),
+            session_id: None,
+            prompt: "edit".into(),
+            endpoint: "unused".into(),
+        };
+        let epoch = second.requests.submit(job).unwrap().1.unwrap();
+        second.requests.claim(epoch, "direct").unwrap();
+        let scope = Some(RequestScope {
+            window: &other,
+            id: "direct",
+        });
+        let read = json!({"name":"get_dag","arguments":{"documentId":uuid}});
+        assert!(call(&server, &read, None).is_err());
+        let mut wrong = read.clone();
+        wrong["arguments"]["window"] = json!("w-1");
+        assert!(call(&server, &wrong, scope).is_err());
+        let version = serde_json::from_str::<Value>(&call(&server, &read, scope).unwrap()).unwrap()
+            ["version"]
+            .clone();
+        let add = json!({"name":"add_node","arguments":{"documentId":uuid,"expectedVersion":version,"id":"target","title":"Only original input window"}});
+        call(&server, &add, scope).unwrap();
+        assert!(first.read(|s| s.dag.nodes.is_empty()));
+        assert_eq!(second.read(|s| s.dag.nodes.len()), 1);
+        second.requests.finish(epoch, "direct", Ok("ok".into()));
+        assert!(call(&server, &read, scope).is_err());
     }
 
     #[test]

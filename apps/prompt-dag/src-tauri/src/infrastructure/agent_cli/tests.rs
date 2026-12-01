@@ -133,6 +133,21 @@ fn resume_uses_the_exact_issued_session_and_rejects_option_like_values() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_timeout_reaps_the_group_and_returns_the_reason_without_a_model_call() {
+    assert_eq!(CLI_TIMEOUT, Duration::from_secs(30 * 60));
+    let mut command = Command::new("/bin/sleep");
+    command.arg("60");
+    let cli = CliChild::spawn(&mut command).unwrap();
+    let pid = cli.child.id() as libc::pid_t;
+    let result = cli.wait(Duration::from_millis(100), || Ok(0), || false);
+    assert!(matches!(result, Err(RequestError::Uncertain(reason)) if reason.contains("제한 시간")));
+    // SAFETY: signal 0 only checks whether this completed group still exists.
+    assert_eq!(unsafe { libc::kill(-pid, 0) }, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+}
+
 struct Headless;
 impl DagNotifier for Headless {
     fn replaced(&self, _: &Dag, _: u64) {}
@@ -168,9 +183,20 @@ fn real_roundtrip(agent: AgentKind) {
     let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
     let turn = |prompt: &str, session: Option<&str>| {
         let start = Instant::now();
-        run_agent(agent, temp.path(), session, prompt, &endpoint, &id, || {
-            start.elapsed() > Duration::from_secs(200)
-        })
+        let job = AgentJob {
+            agent,
+            directory: temp.path().to_string_lossy().into_owned(),
+            session_id: session.map(str::to_owned),
+            prompt: prompt.into(),
+            endpoint: endpoint.clone(),
+            document_id: id.clone(),
+            request_id: uuid::Uuid::new_v4().to_string(),
+        };
+        run_agent(
+            &job,
+            |_| Ok(()),
+            || start.elapsed() > Duration::from_secs(200),
+        )
         .unwrap()
     };
 
