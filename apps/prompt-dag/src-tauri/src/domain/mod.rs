@@ -9,7 +9,7 @@ const MAX_PROMPT_LENGTH: usize = 20_000;
 const MAX_BLOCKS: usize = 200;
 const MAX_NESTING: usize = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentKind {
     Claude,

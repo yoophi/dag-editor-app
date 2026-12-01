@@ -5,7 +5,7 @@ pub use run::{RunReport, RunState};
 pub use save::SaveOrigin;
 
 use crate::domain::Dag;
-use agent_requests::{AgentJob, AgentRequests, RequestStatus};
+use agent_requests::{AgentJob, AgentRequests, AgentSessions, RequestStatus};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -23,9 +23,11 @@ fn next_document_version() -> u64 {
     DOCUMENT_VERSION.fetch_add(1, Ordering::Relaxed)
 }
 
+/// Publishing consumes the staged file. Dropping it leaves the destination unchanged.
+pub type PublishFile = Box<dyn FnOnce() -> Result<(), String>>;
 pub trait DocumentStore {
     fn read(&self) -> Result<Dag, String>;
-    fn write(&self, document: &Dag) -> Result<(), String>;
+    fn stage(&self, document: &Dag) -> Result<PublishFile, String>;
 }
 
 pub fn open_document(store: &impl DocumentStore) -> Result<Dag, String> {
@@ -34,9 +36,10 @@ pub fn open_document(store: &impl DocumentStore) -> Result<Dag, String> {
     Ok(document)
 }
 
+#[cfg(test)]
 pub fn save_document(store: &impl DocumentStore, document: &Dag) -> Result<(), String> {
     document.validate()?;
-    store.write(document)
+    store.stage(document)?()
 }
 
 // outbound port: tells the webview that an agent replaced the DAG
@@ -56,6 +59,7 @@ pub struct LiveDag {
 }
 
 /// A choice made in this window. Serialized document data cannot grant execution permission.
+#[derive(Clone, PartialEq, Eq)]
 struct ConfirmedDirectory {
     selected: String,
     resolved: PathBuf,
@@ -74,6 +78,8 @@ fn resolve_directory(directory: &str) -> Result<PathBuf, String> {
 }
 
 pub struct WindowDocument {
+    closed: bool,
+    publishing_save: bool,
     confirmed_directory: Option<ConfirmedDirectory>,
     pub dag: Dag,
     pub run: RunState,
@@ -84,15 +90,27 @@ pub struct WindowDocument {
     /// Version of the content, including edits synced by the webview.
     pub version: u64,
     pub initialized: bool,
-    /// Changes when a window begins editing another file, even when its UUID is the same.
+    /// Fences file operations across saves and switches, including reopening the same UUID.
     location_epoch: u64,
 }
 
+impl WindowDocument {
+    fn document_epoch(&self, document_id: &str) -> Result<u64, String> {
+        if self.closed || self.dag.document_id.as_deref() != Some(document_id) {
+            Err("대상 문서가 닫혔거나 이 창에 다른 문서가 열렸습니다.".into())
+        } else {
+            Ok(self.location_epoch)
+        }
+    }
+}
+
 impl LiveDag {
-    pub fn new(notifier: Box<dyn DagNotifier>) -> Self {
+    fn new(notifier: Box<dyn DagNotifier>, sessions: Arc<AgentSessions>) -> Self {
         Self {
-            requests: Arc::default(),
+            requests: Arc::new(AgentRequests::new(sessions)),
             state: Mutex::new(WindowDocument {
+                closed: false,
+                publishing_save: false,
                 confirmed_directory: None,
                 dag: Dag::empty(),
                 run: RunState::default(),
@@ -158,6 +176,9 @@ impl LiveDag {
         if revision != state.revision {
             return Err("문서가 갱신되었습니다. 최신 내용을 확인해 주세요.".into());
         }
+        if state.publishing_save && path != state.path {
+            return Err("파일을 저장하는 동안 경로가 바뀌었습니다.".into());
+        }
         if state.initialized && state.dag.document_id != document.document_id {
             return Err("이 창에서 다른 문서가 열렸습니다.".into());
         }
@@ -204,6 +225,9 @@ impl LiveDag {
             return Err("새 문서의 고유번호가 필요합니다.".into());
         }
         let mut state = self.state.lock().unwrap();
+        if state.publishing_save {
+            return Err("파일 저장을 마친 후 문서를 바꾸세요.".into());
+        }
         if state.run.active
             || revision != state.revision
             || (state.initialized && state.dag.document_id.as_deref() != Some(previous_id))
@@ -222,9 +246,18 @@ impl LiveDag {
         Ok(state.revision)
     }
 
-    pub fn confirm_directory(&self, directory: String) -> Result<String, String> {
+    pub fn confirm_directory(
+        &self,
+        document_id: &str,
+        directory: String,
+    ) -> Result<String, String> {
+        let epoch = self.read(|s| s.document_epoch(document_id))?;
         let resolved = resolve_directory(&directory)?;
-        self.state.lock().unwrap().confirmed_directory = Some(ConfirmedDirectory {
+        let mut state = self.state.lock().unwrap();
+        if state.document_epoch(document_id)? != epoch {
+            return Err("폴더를 확인하는 동안 문서가 바뀌었습니다.".into());
+        }
+        state.confirmed_directory = Some(ConfirmedDirectory {
             selected: directory.clone(),
             resolved,
         });
@@ -247,26 +280,36 @@ impl LiveDag {
         prompt: String,
         endpoint: String,
     ) -> Result<(RequestStatus, Option<u64>), String> {
-        let state = self.state.lock().unwrap();
-        if state.dag.document_id.as_deref() != Some(document_id) {
-            return Err("보내기 전에 문서가 바뀌었습니다.".into());
-        }
-        let workspace = state
-            .dag
-            .workspace
-            .as_ref()
-            .ok_or("작업 폴더와 에이전트를 지정하세요.")?;
-        let directory = workspace
-            .directory
-            .as_deref()
-            .ok_or("작업 폴더를 선택하세요.")?;
-        let approval = state
-            .confirmed_directory
-            .as_ref()
-            .filter(|d| d.selected == directory)
-            .ok_or("직접 전송하려면 이 창에서 작업 폴더를 확인하세요.")?;
-        if resolve_directory(directory)? != approval.resolved {
+        let (epoch, workspace, approval) = self.read(|state| -> Result<_, String> {
+            let epoch = state.document_epoch(document_id)?;
+            let workspace = state
+                .dag
+                .workspace
+                .as_ref()
+                .ok_or("작업 폴더와 에이전트를 지정하세요.")?;
+            let directory = workspace
+                .directory
+                .as_deref()
+                .ok_or("작업 폴더를 선택하세요.")?;
+            let approval = state
+                .confirmed_directory
+                .as_ref()
+                .filter(|d| d.selected == directory)
+                .ok_or("직접 전송하려면 이 창에서 작업 폴더를 확인하세요.")?;
+            Ok((epoch, workspace.clone(), approval.clone()))
+        })?;
+        if resolve_directory(&approval.selected)? != approval.resolved {
             return Err("작업 폴더의 실제 위치가 바뀌었습니다. 폴더를 다시 확인하세요.".into());
+        }
+        let state = self.state.lock().unwrap();
+        if state.document_epoch(document_id)? != epoch
+            || state.dag.workspace.as_ref() != Some(&workspace)
+            || state.confirmed_directory.as_ref() != Some(&approval)
+        {
+            return Err("요청을 준비하는 동안 작업 설정이 바뀌었습니다. 다시 전송하세요.".into());
+        }
+        if state.publishing_save {
+            return Err("파일 저장을 마친 후 전송하세요.".into());
         }
         self.requests.submit(AgentJob {
             request_id,
@@ -344,6 +387,7 @@ impl LiveDag {
 /// Window labels stay unique for the lifetime of the app, including after a window closes.
 #[derive(Default)]
 pub struct DocumentWindows {
+    sessions: Arc<AgentSessions>,
     entries: Mutex<WindowEntries>,
 }
 
@@ -358,7 +402,7 @@ impl DocumentWindows {
         let mut entries = self.entries.lock().unwrap();
         entries.last += 1;
         let id = format!("w-{}", entries.last);
-        let document = Arc::new(LiveDag::new(notifier(&id)));
+        let document = Arc::new(LiveDag::new(notifier(&id), self.sessions.clone()));
         entries.documents.insert(id.clone(), document);
         id
     }
@@ -426,6 +470,7 @@ impl DocumentWindows {
 
     pub fn remove(&self, id: &str) {
         if let Some(live) = self.entries.lock().unwrap().documents.remove(id) {
+            live.state.lock().unwrap().closed = true;
             live.requests.reset();
         }
     }
@@ -454,8 +499,8 @@ mod window_tests {
             session_id: Some("saved-session".into()),
         });
         let id = doc.document_id.clone().unwrap();
-        let first = LiveDag::new(Box::new(Silent));
-        let other = LiveDag::new(Box::new(Silent));
+        let first = LiveDag::new(Box::new(Silent), Arc::default());
+        let other = LiveDag::new(Box::new(Silent), Arc::default());
         let send = |live: &LiveDag, request_id: &str| {
             live.enqueue(
                 &id,
@@ -468,7 +513,7 @@ mod window_tests {
             live.sync(doc.clone(), Prompts::new(), None, 0).unwrap();
             assert!(send(live, "unconfirmed").is_err());
         }
-        first.confirm_directory(directory.clone()).unwrap();
+        first.confirm_directory(&id, directory.clone()).unwrap();
         let (_, epoch) = send(&first, "confirmed").unwrap();
         let job = first.requests.claim(epoch.unwrap(), "confirmed").unwrap();
         assert_eq!(job.session_id.as_deref(), Some("saved-session"));
@@ -506,9 +551,9 @@ mod window_tests {
             agent: Some(AgentKind::Pi),
             session_id: None,
         });
-        let live = LiveDag::new(Box::new(Silent));
+        let live = LiveDag::new(Box::new(Silent), Arc::default());
         live.sync(doc, Prompts::new(), None, 0).unwrap();
-        live.confirm_directory(directory).unwrap();
+        live.confirm_directory(&id, directory).unwrap();
         std::fs::remove_file(&link).unwrap();
         symlink(second.path(), &link).unwrap();
         assert!(live
@@ -524,7 +569,7 @@ mod window_tests {
 
     #[test]
     fn an_early_agent_write_survives_a_delayed_initial_sync() {
-        let live = LiveDag::new(Box::new(Silent));
+        let live = LiveDag::new(Box::new(Silent), Arc::default());
         live.replace(Dag::empty()).unwrap(); // explicitly empty, distinct from no document on startup
         let mut stale = Dag::empty();
         stale.serial = Some(42);
@@ -539,7 +584,7 @@ mod window_tests {
     #[test]
     fn replacing_the_graph_preserves_the_workspace_and_a_switch_rejects_late_syncs() {
         use crate::domain::{AgentKind, Workspace};
-        let live = LiveDag::new(Box::new(Silent));
+        let live = LiveDag::new(Box::new(Silent), Arc::default());
         let mut first = Dag::empty();
         first.ensure_document_id();
         first.workspace = Some(Workspace {

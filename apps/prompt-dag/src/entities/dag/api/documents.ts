@@ -8,7 +8,7 @@ export function openDocument() {
 }
 
 export function saveDocument(documentId: string, forkId: string) {
-  return invoke<(AgentDocument & { path: string }) | null>("save_dag", { documentId, forkId });
+  return invoke<(AgentDocument & { path: string; savedDocument?: Dag }) | null>("save_dag", { documentId, forkId });
 }
 
 type AgentDocument = { document: Dag; revision: number };

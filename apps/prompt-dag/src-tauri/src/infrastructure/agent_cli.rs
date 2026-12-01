@@ -121,52 +121,75 @@ fn cli_command(
     Ok(command)
 }
 
-/// On Unix the CLI is its own process group leader. Keep its PID reserved until we
-/// have killed any remaining group members, even when the leader exited successfully.
+/// The supervisor owns the worker PID and retains it until the worker and its CLI group
+/// are cleaned up. Standalone adapter tests instead use the unreaped CLI as group owner.
 struct CliChild {
     child: Child,
+    #[cfg(unix)]
+    group_id: u32,
     cleaned: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum CliOwner {
+    Worker,
+    #[cfg(test)]
+    Standalone,
+}
+
+#[cfg(unix)]
+fn join_group(pgid: libc::pid_t) -> io::Result<()> {
+    // SAFETY: pid zero changes only this process's membership within its session.
+    if unsafe { libc::setpgid(0, pgid) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 impl CliChild {
-    fn spawn(command: &mut Command) -> io::Result<Self> {
+    fn spawn(command: &mut Command, owner: CliOwner) -> io::Result<Self> {
         #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        command.spawn().map(|child| Self {
+        let (child, group_id) = match owner {
+            CliOwner::Worker => {
+                // The worker is single-job and inherits the desktop's group. Its CLI
+                // inherits a group named by the worker PID; the worker then moves back
+                // before polling, so it can send the completion or cancellation reply.
+                let desktop_group = unsafe { libc::getpgrp() };
+                let worker_pid = std::process::id();
+                if desktop_group == worker_pid as libc::pid_t {
+                    return Err(io::Error::other(
+                        "agent worker must inherit the desktop process group",
+                    ));
+                }
+                join_group(0)?;
+                let child = command.spawn();
+                if let Err(error) = join_group(desktop_group) {
+                    // If the desktop and its group vanished during spawn, this worker
+                    // still owns its group. Terminate it with any CLI it just started.
+                    signal_cli_group(worker_pid);
+                    return Err(error);
+                }
+                (child?, worker_pid)
+            }
+            #[cfg(test)]
+            CliOwner::Standalone => {
+                use std::os::unix::process::CommandExt;
+                let child = command.process_group(0).spawn()?;
+                let id = child.id();
+                (child, id)
+            }
+        };
+        #[cfg(not(unix))]
+        let child = {
+            let _ = owner;
+            command.spawn()?
+        };
+        Ok(Self {
             child,
+            #[cfg(unix)]
+            group_id,
             cleaned: false,
         })
-    }
-
-    #[cfg(unix)]
-    fn exited(&mut self) -> io::Result<bool> {
-        // SAFETY: waitid writes to siginfo; with WNOWAIT it observes our child without
-        // reaping it. With WNOHANG no event leaves si_pid zero.
-        unsafe {
-            let mut info: libc::siginfo_t = std::mem::zeroed();
-            let result = libc::waitid(
-                libc::P_PID,
-                self.child.id() as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
-            );
-            if result == -1 {
-                let error = io::Error::last_os_error();
-                if error.kind() == io::ErrorKind::Interrupted {
-                    return Ok(false);
-                }
-                return Err(error);
-            }
-            Ok(info.si_pid() != 0)
-        }
-    }
-
-    #[cfg(not(unix))]
-    fn exited(&mut self) -> io::Result<bool> {
-        self.child.try_wait().map(|status| status.is_some())
     }
 
     fn wait(
@@ -187,7 +210,7 @@ impl CliChild {
                     "에이전트 출력 한도를 초과했습니다. 문서의 실행 결과를 확인하세요.",
                 ));
             }
-            if self.exited().map_err(RequestError::uncertain)? {
+            if child_exited(&mut self.child, false).map_err(RequestError::uncertain)? {
                 return self.reap().map_err(RequestError::uncertain);
             }
             if started.elapsed() >= timeout {
@@ -200,7 +223,12 @@ impl CliChild {
     fn reap(&mut self) -> io::Result<ExitStatus> {
         self.cleaned = true;
         #[cfg(unix)]
-        kill_cli_group(self.child.id());
+        {
+            // An unexpected ECHILD means this Child can no longer prove ownership.
+            // In particular, never kill an already-reaped standalone test CLI's PGID.
+            child_exited(&mut self.child, false)?;
+            signal_cli_group(self.group_id);
+        }
         #[cfg(windows)]
         if self.child.try_wait().is_ok_and(|status| status.is_none()) {
             kill_cli_group(self.child.id());
@@ -211,14 +239,52 @@ impl CliChild {
     }
 }
 
+/// On Unix observe our child's exit without surrendering the PID reservation.
 #[cfg(unix)]
-pub(super) fn kill_cli_group(pid: u32) {
+pub(super) fn child_exited(child: &mut Child, block: bool) -> io::Result<bool> {
+    let flags = libc::WEXITED | libc::WNOWAIT | if block { 0 } else { libc::WNOHANG };
+    loop {
+        // SAFETY: waitid initializes siginfo, observes only our unreaped child and
+        // leaves si_pid zero when a nonblocking call has no exit event.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            if libc::waitid(libc::P_PID, child.id() as libc::id_t, &mut info, flags) == 0 {
+                return Ok(info.si_pid() != 0);
+            }
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(super) fn child_exited(child: &mut Child, block: bool) -> io::Result<bool> {
+    if block {
+        child.wait().map(|_| true)
+    } else {
+        child.try_wait().map(|status| status.is_some())
+    }
+}
+
+#[cfg(unix)]
+fn signal_cli_group(pid: u32) {
     if let Ok(pgid @ 2..) = libc::pid_t::try_from(pid) {
-        // SAFETY: the spawned CLI identifies its own process group. A negative group
-        // id targets its descendants without also signaling their worker.
+        // SAFETY: callers own the group number via their live PID or a Child handle
+        // observed with WNOWAIT. No post-reap numeric identifiers reach this call.
         unsafe {
             libc::kill(-pgid, libc::SIGKILL);
         }
+    }
+}
+
+/// An exited but unreaped worker can no longer start a CLI. Its PID still pins
+/// the only group into which it was allowed to launch CLIs.
+#[cfg(unix)]
+pub(super) fn clean_worker_group(worker: &mut Child) {
+    if child_exited(worker, true).is_ok_and(|exited| exited) {
+        signal_cli_group(worker.id());
     }
 }
 
@@ -238,9 +304,9 @@ impl Drop for CliChild {
     }
 }
 
-pub fn run_agent(
+pub(super) fn run_agent(
     job: &AgentJob,
-    on_started: impl FnOnce(u32) -> Result<(), String>,
+    owner: CliOwner,
     cancelled: impl Fn() -> bool,
 ) -> Result<AgentReply, RequestError> {
     let agent = job.agent;
@@ -283,9 +349,8 @@ pub fn run_agent(
             "대상 문서가 변경되어 요청을 취소했습니다.",
         ));
     }
-    let child = CliChild::spawn(&mut command)
+    let child = CliChild::spawn(&mut command, owner)
         .map_err(|e| RequestError::failed(format!("{agent:?} 실행 실패: {e}")))?;
-    on_started(child.child.id()).map_err(RequestError::uncertain)?;
     let status = child.wait(
         CLI_TIMEOUT,
         || {

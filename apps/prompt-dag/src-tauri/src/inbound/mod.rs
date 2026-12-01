@@ -2,7 +2,7 @@ pub mod mcp_http;
 
 use crate::application::agent_requests::RequestStatus;
 use crate::{
-    application::{open_document, DocumentWindows, Prompts, RunState, SaveOrigin},
+    application::{open_document, DocumentStore, DocumentWindows, Prompts, RunState, SaveOrigin},
     domain::Dag,
     infrastructure::{templates, DocumentData, FileStore},
 };
@@ -37,15 +37,16 @@ pub async fn choose_work_directory(app: AppHandle) -> Result<Option<PathBuf>, St
 }
 
 #[tauri::command]
-pub fn confirm_work_directory(
+pub async fn confirm_work_directory(
     window: tauri::WebviewWindow,
-    windows: tauri::State<Arc<DocumentWindows>>,
+    windows: tauri::State<'_, Arc<DocumentWindows>>,
     document_id: String,
     directory: String,
 ) -> Result<String, String> {
-    windows.with_target(Some(window.label()), Some(&document_id), |_, live| {
-        live.confirm_directory(directory)
-    })
+    let live = windows.get(window.label())?;
+    tauri::async_runtime::spawn_blocking(move || live.confirm_directory(&document_id, directory))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -77,22 +78,24 @@ pub fn copy_agent_text(app: AppHandle, text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn submit_agent_request(
+pub async fn submit_agent_request(
     window: tauri::WebviewWindow,
-    windows: tauri::State<Arc<DocumentWindows>>,
-    endpoint: tauri::State<AgentEndpoint>,
+    windows: tauri::State<'_, Arc<DocumentWindows>>,
+    endpoint: tauri::State<'_, AgentEndpoint>,
     document_id: String,
     request_id: String,
     prompt: String,
 ) -> Result<RequestStatus, String> {
-    let (live, status, worker) =
-        windows.with_target(Some(window.label()), Some(&document_id), |id, live| {
-            uuid::Uuid::parse_str(&request_id).map_err(|_| "유효한 요청 ID가 필요합니다.")?;
-            let scoped_endpoint = format!("{}/request/{id}/{request_id}", endpoint.0);
-            let (status, worker) =
-                live.enqueue(&document_id, request_id, prompt, scoped_endpoint)?;
-            Ok((live.clone(), status, worker))
-        })?;
+    uuid::Uuid::parse_str(&request_id).map_err(|_| "유효한 요청 ID가 필요합니다.")?;
+    let id = window.label();
+    let scoped_endpoint = format!("{}/request/{id}/{request_id}", endpoint.0);
+    let live = windows.get(id)?;
+    let (live, status, worker) = tauri::async_runtime::spawn_blocking(move || {
+        let (status, worker) = live.enqueue(&document_id, request_id, prompt, scoped_endpoint)?;
+        Ok::<_, String>((live, status, worker))
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     if let Some(epoch) = worker {
         let weak = Arc::downgrade(&live);
         crate::infrastructure::agent_worker::start(
@@ -166,7 +169,7 @@ pub async fn save_dag(
     windows: tauri::State<'_, Arc<DocumentWindows>>,
     document_id: String,
     fork_id: String,
-) -> Result<Option<LiveSnapshot>, String> {
+) -> Result<Option<SaveReceipt>, String> {
     let windows = windows.inner().clone();
     let label = window.label().to_owned();
     let origin = windows.with_target(Some(&label), Some(&document_id), |_, live| {
@@ -202,19 +205,28 @@ fn finish_save(
     origin: &SaveOrigin,
     chosen: Option<PathBuf>,
     fork_id: &str,
-) -> Result<Option<LiveSnapshot>, String> {
+) -> Result<Option<SaveReceipt>, String> {
     let Some(path) = chosen else { return Ok(None) };
-    // Re-resolve the invoking window after the modal dialog. A closed or replaced
-    // document must not write a file even if it was reopened with the same UUID.
-    windows.with_target(Some(label), Some(document_id), |_, live| {
-        let (document, revision) =
-            live.save_selected(origin, &path, fork_id, &FileStore::new(path.clone()))?;
-        Ok(Some(LiveSnapshot {
-            document: DocumentData::from(&document),
-            revision,
-            path: Some(path.to_string_lossy().into_owned()),
-        }))
-    })
+    let store = FileStore::new(path.clone());
+    let saved = windows.save_selected((label, document_id), origin, &path, fork_id, |dag| {
+        store.stage(dag)
+    })?;
+    Ok(Some(SaveReceipt {
+        document: DocumentData::from(&saved.live),
+        saved_document: saved.disk.as_ref().map(DocumentData::from),
+        revision: saved.revision,
+        path: path.to_string_lossy().into_owned(),
+    }))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveReceipt {
+    document: DocumentData,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved_document: Option<DocumentData>,
+    revision: u64,
+    path: String,
 }
 
 #[derive(Serialize)]

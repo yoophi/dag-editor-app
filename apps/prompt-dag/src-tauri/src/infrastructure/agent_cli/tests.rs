@@ -139,7 +139,7 @@ fn cli_timeout_reaps_the_group_and_returns_the_reason_without_a_model_call() {
     assert_eq!(CLI_TIMEOUT, Duration::from_secs(30 * 60));
     let mut command = Command::new("/bin/sleep");
     command.arg("60");
-    let cli = CliChild::spawn(&mut command).unwrap();
+    let cli = CliChild::spawn(&mut command, CliOwner::Standalone).unwrap();
     let pid = cli.child.id() as libc::pid_t;
     let result = cli.wait(Duration::from_millis(100), || Ok(0), || false);
     assert!(matches!(result, Err(RequestError::Uncertain(reason)) if reason.contains("제한 시간")));
@@ -192,11 +192,9 @@ fn real_roundtrip(agent: AgentKind) {
             document_id: id.clone(),
             request_id: uuid::Uuid::new_v4().to_string(),
         };
-        run_agent(
-            &job,
-            |_| Ok(()),
-            || start.elapsed() > Duration::from_secs(200),
-        )
+        run_agent(&job, CliOwner::Standalone, || {
+            start.elapsed() > Duration::from_secs(200)
+        })
         .unwrap()
     };
 

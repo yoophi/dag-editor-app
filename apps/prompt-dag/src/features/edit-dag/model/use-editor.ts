@@ -14,6 +14,12 @@ import {
 const initial = fromDag(starter);
 const blank: Dag = { version: 2, nodes: [], edges: [] };
 
+/** Use the same canvas representation for disk snapshots and live edits when tracking unsaved changes. */
+function rootDocument(source: Dag, template = false) {
+  const canvas = fromDag(source);
+  return { ...toDag(canvas.nodes, canvas.edges), serial: lastSerial(source) || undefined, ...documentBinding(source, template) };
+}
+
 function documentPrompts(document: Dag) {
   return {
     markdown: composePrompt(document, "markdown"), xml: composePrompt(document, "xml"), checklist: composePrompt(document, "checklist"),
@@ -112,15 +118,29 @@ export function useEditor() {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  async function canLeaveDocument() {
+  async function canLeaveDocument(closing = false) {
     const documentId = activeId.current;
-    if (agentInput.current.submitting || (attached.current && isActiveRequest(await agentRequestStatus(documentId)))) {
+    let running = agentInput.current.submitting;
+    let statusUnavailable = false;
+    if (attached.current && !running) {
+      try {
+        running = isActiveRequest(await agentRequestStatus(documentId));
+      } catch (cause) {
+        if (!closing) throw cause;
+        statusUnavailable = true;
+      }
+    }
+    if (running || agentInput.current.submitting) {
       setError("에이전트 요청이 진행 중입니다. 완료를 기다리거나 에이전트 탭에서 취소해 주세요.");
       return false;
     }
-    if (documentId !== activeId.current || agentInput.current.submitting) return false;
-    const unsaved = [dirtyRef.current && "저장하지 않은 문서 변경", agentInput.current.draft && "작성 중인 에이전트 입력"].filter(Boolean);
-    return !unsaved.length || window.confirm(`${unsaved.join(" 및 ")}을 버릴까요?`);
+    if (documentId !== activeId.current) return false;
+    const unsaved = [dirtyRef.current && "저장하지 않은 문서 변경", agentInput.current.draft && "작성 중인 에이전트 입력"].filter(Boolean).join(" 및 ");
+    if (statusUnavailable) {
+      const close = unsaved ? `${unsaved}을 버리고 창을 닫을까요?` : "창을 닫을까요?";
+      return window.confirm(`에이전트 요청 상태를 확인할 수 없어 진행 중인 요청이 중단될 수 있습니다. ${close}`);
+    }
+    return !unsaved || window.confirm(`${unsaved}을 버릴까요?`);
   }
 
   useEffect(() => {
@@ -132,7 +152,7 @@ export function useEditor() {
       busy.current = true;
       setPending(true);
       try {
-        if (!await canLeaveDocument()) event.preventDefault();
+        if (!await canLeaveDocument(true)) event.preventDefault();
       } catch (cause) {
         event.preventDefault();
         setError(String(cause));
@@ -304,9 +324,8 @@ export function useEditor() {
   }
 
   async function replace(document: Dag, filePath: string | null) {
-    const nextBinding = documentBinding(document, filePath === null);
-    const next = fromDag(document);
-    const normalized = { ...toDag(next.nodes, next.edges), serial: lastSerial(document) || undefined, ...nextBinding };
+    const normalized = rootDocument(document, filePath === null);
+    const nextBinding = { documentId: normalized.documentId, workspace: normalized.workspace };
     let newRevision = revision;
     if (isTauri()) {
       incomingEdits.current.beginSwitch(nextBinding.documentId);
@@ -604,20 +623,20 @@ export function useEditor() {
         try {
           const result = await saveDocument(sourceId, forkId);
           if (!result || activeId.current !== sourceId) return;
-          const canvas = fromDag(result.document);
-          const disk = { ...toDag(canvas.nodes, canvas.edges), serial: lastSerial(result.document) || undefined, ...documentBinding(result.document) };
-          const fork = disk.documentId !== sourceId;
+          const committed = rootDocument(result.document);
+          const disk = result.savedDocument ? rootDocument(result.savedDocument) : committed;
+          const fork = committed.documentId !== sourceId;
           // Apply edits received while the picker was open, retaining any unflushed
           // local input. The old UUID is still the merge base until the fork commits.
           if (seenRevision.current < result.revision) {
-            applyIncoming({ ...disk, documentId: sourceId }, result.revision);
+            applyIncoming({ ...committed, documentId: sourceId }, result.revision);
           }
           if (fork) {
             carryAgentDraft.current = agentInput.current.unsentText;
             const ws = latest.current.workspace;
-            const binding = { documentId: disk.documentId, workspace: ws && { ...ws, sessionId: undefined } };
-            activeId.current = disk.documentId;
-            base.current = disk;
+            const binding = { documentId: committed.documentId, workspace: ws && { ...ws, sessionId: undefined } };
+            activeId.current = committed.documentId;
+            base.current = committed;
             latest.current = { ...latest.current, ...binding };
             setBinding(binding);
           }

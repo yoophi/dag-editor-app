@@ -30,7 +30,7 @@ def main(binary):
         env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"])
         with subprocess.Popen(
             [binary, "--agent-worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            cwd=directory, env=env, bufsize=0, start_new_session=True,
+            cwd=directory, env=env, bufsize=0,
         ) as worker:
             def receive():
                 if not select.select([worker.stdout], [], [], 5)[0]:
@@ -48,10 +48,6 @@ def main(binary):
                     "directory": directory, "session_id": session_id,
                     "prompt": "line one\nline two", "endpoint": "http://127.0.0.1:1/mcp",
                 }})
-
-                started = receive()["Started"]
-                assert started["request_id"] == request_id and started["pid"] > 1
-                return started["pid"]
 
             def assert_stopped(pid):
                 deadline = time.monotonic() + 5
@@ -94,13 +90,13 @@ def main(binary):
                     (root / marker).unlink()
 
                 (root / "block").touch()
-                cli_pid = offer(6, "cancel", session)
+                offer(6, "cancel", session)
                 deadline = time.monotonic() + 5
                 while not (root / "childpid").exists() and time.monotonic() < deadline:
                     time.sleep(0.025)
                 pids = [int((root / filename).read_text()) for filename in ("childpid", "grandchild")]
-                assert worker.pid != cli_pid and cli_pid == pids[0]
-                assert all(os.getpgid(pid) == cli_pid for pid in pids)
+                assert os.getpgid(worker.pid) == os.getpgrp()
+                assert all(os.getpgid(pid) == worker.pid for pid in pids)
                 start = time.monotonic()
                 worker.stdin.close()
                 cancelled = receive()["Failed"]

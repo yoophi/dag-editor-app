@@ -2,7 +2,7 @@ use crate::domain::AgentKind;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
-    sync::{Condvar, Mutex},
+    sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
 
@@ -55,11 +55,57 @@ pub struct RequestStatus {
     pub message: Option<String>,
 }
 
+/// All windows in one app share the set of CLI conversations currently in use.
+#[derive(Default)]
+pub(super) struct AgentSessions {
+    active: Mutex<HashSet<(AgentKind, String)>>,
+}
+
+struct SessionLease {
+    sessions: Arc<AgentSessions>,
+    key: (AgentKind, String),
+}
+
+impl AgentSessions {
+    fn reserve(self: &Arc<Self>, job: &AgentJob) -> Result<Option<SessionLease>, String> {
+        let Some(id) = &job.session_id else {
+            return Ok(None);
+        };
+        let id = uuid::Uuid::parse_str(id)
+            .map(|uuid| uuid.to_string())
+            .unwrap_or_else(|_| id.clone());
+        let key = (job.agent, id);
+        if !self.active.lock().unwrap().insert(key.clone()) {
+            return Err("다른 창에서 이 에이전트 세션을 사용 중입니다. 이전 요청이 종료된 후 다시 보내세요.".into());
+        }
+        Ok(Some(SessionLease {
+            sessions: self.clone(),
+            key,
+        }))
+    }
+}
+
+impl Drop for SessionLease {
+    fn drop(&mut self) {
+        self.sessions.active.lock().unwrap().remove(&self.key);
+    }
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Worker {
+    #[default]
+    Idle,
+    Active,
+    /// The request has been fenced. The supervisor still owns the old worker/CLI.
+    Stopping,
+}
+
 #[derive(Default)]
 struct State {
-    /// Invalidates late claims/completions when a document, workspace, or worker changes.
+    /// Each supervisor owns one generation until cleanup, including its reconnect attempt.
     generation: u64,
-    worker_active: bool,
+    worker: Worker,
+    session: Option<SessionLease>,
     cursor: u64,
     job: Option<AgentJob>,
     status: Option<RequestStatus>,
@@ -71,11 +117,20 @@ struct State {
 /// Canvas edits advance the cursor for the observer without creating a CLI job.
 #[derive(Default)]
 pub struct AgentRequests {
+    sessions: Arc<AgentSessions>,
     state: Mutex<State>,
     changed: Condvar,
 }
 
 impl AgentRequests {
+    pub(super) fn new(sessions: Arc<AgentSessions>) -> Self {
+        Self {
+            sessions,
+            state: Mutex::default(),
+            changed: Condvar::new(),
+        }
+    }
+
     pub fn submit(&self, job: AgentJob) -> Result<(RequestStatus, Option<u64>), String> {
         if job.request_id.is_empty() || job.prompt.trim().is_empty() {
             return Err("요청 ID와 입력 내용이 필요합니다.".into());
@@ -89,12 +144,15 @@ impl AgentRequests {
                 return Err("이 문서에서 이미 요청을 처리하고 있습니다.".into());
             }
         }
-        if !state
-            .seen
-            .insert((job.document_id.clone(), job.request_id.clone()))
-        {
+        if state.worker == Worker::Stopping {
+            return Err("이전 에이전트를 종료하는 중입니다. 잠시 후 다시 보내세요.".into());
+        }
+        let receipt = (job.document_id.clone(), job.request_id.clone());
+        if state.seen.contains(&receipt) {
             return Err("이미 처리한 요청 ID입니다.".into());
         }
+        state.session = self.sessions.reserve(&job)?;
+        state.seen.insert(receipt);
         let status = RequestStatus {
             request_id: job.request_id.clone(),
             document_id: job.document_id.clone(),
@@ -104,10 +162,10 @@ impl AgentRequests {
         state.status = Some(status.clone());
         state.job = Some(job);
         state.cursor += 1;
-        let start = if state.worker_active {
+        let start = if state.worker == Worker::Active {
             None
         } else {
-            state.worker_active = true;
+            state.worker = Worker::Active;
             state.generation += 1;
             Some(state.generation)
         };
@@ -142,8 +200,9 @@ impl AgentRequests {
         status.state = phase;
         status.message = Some(message.into());
         let result = status.clone();
-        state.generation += 1;
-        state.worker_active = false;
+        if state.worker == Worker::Active {
+            state.worker = Worker::Stopping;
+        }
         state.cursor += 1;
         state.job = None;
         self.changed.notify_all();
@@ -152,8 +211,9 @@ impl AgentRequests {
 
     pub fn reset(&self) {
         let mut state = self.state.lock().unwrap();
-        state.generation += 1;
-        state.worker_active = false;
+        if state.worker == Worker::Active {
+            state.worker = Worker::Stopping;
+        }
         state.cursor += 1;
         state.job = None;
         state.status = None;
@@ -162,12 +222,13 @@ impl AgentRequests {
 
     pub fn is_current(&self, generation: u64) -> bool {
         let state = self.state.lock().unwrap();
-        state.worker_active && state.generation == generation
+        state.worker == Worker::Active && state.generation == generation
     }
 
     pub fn is_running(&self, generation: u64, id: &str) -> bool {
         let state = self.state.lock().unwrap();
-        state.generation == generation
+        state.worker == Worker::Active
+            && state.generation == generation
             && state
                 .status
                 .as_ref()
@@ -187,14 +248,14 @@ impl AgentRequests {
             .changed
             .wait_timeout_while(state, wait, |s| {
                 s.generation == generation
-                    && s.worker_active
+                    && s.worker == Worker::Active
                     && s.cursor == after
                     && s.status
                         .as_ref()
                         .is_none_or(|r| r.state != RequestPhase::Queued)
             })
             .unwrap();
-        if state.generation != generation || !state.worker_active {
+        if state.generation != generation || state.worker != Worker::Active {
             return None;
         }
         let job = if state
@@ -211,7 +272,7 @@ impl AgentRequests {
 
     pub fn claim(&self, generation: u64, id: &str) -> Option<AgentJob> {
         let mut state = self.state.lock().unwrap();
-        if state.generation != generation || !state.worker_active {
+        if state.generation != generation || state.worker != Worker::Active {
             return None;
         }
         let status = state.status.as_mut()?;
@@ -226,7 +287,7 @@ impl AgentRequests {
 
     pub fn finish(&self, generation: u64, id: &str, result: Result<String, RequestError>) {
         let mut state = self.state.lock().unwrap();
-        if state.generation != generation {
+        if state.generation != generation || state.worker != Worker::Active {
             return;
         }
         if let Some(status) = &mut state.status {
@@ -241,6 +302,7 @@ impl AgentRequests {
             status.state = phase;
             status.message = Some(message);
             state.job = None;
+            state.session = None;
             state.cursor += 1;
             self.changed.notify_all();
         }
@@ -249,7 +311,13 @@ impl AgentRequests {
     /// Only an unclaimed request can safely be retried by a replacement process.
     pub fn disconnected(&self, generation: u64, reason: String, allow_restart: bool) -> bool {
         let mut state = self.state.lock().unwrap();
-        if state.generation != generation || !state.worker_active {
+        if state.generation != generation || state.worker == Worker::Idle {
+            return false;
+        }
+        if state.worker == Worker::Stopping {
+            state.worker = Worker::Idle;
+            state.session = None;
+            self.changed.notify_all();
             return false;
         }
         if let Some(status) = &mut state.status {
@@ -267,7 +335,8 @@ impl AgentRequests {
             }
         }
         state.job = None;
-        state.worker_active = false;
+        state.worker = Worker::Idle;
+        state.session = None;
         state.cursor += 1;
         self.changed.notify_all();
         false
@@ -304,6 +373,8 @@ mod tests {
             RequestPhase::Failed
         );
         assert!(requests.claim(epoch.unwrap(), "queued").is_none());
+        assert!(requests.submit(job("running")).is_err());
+        requests.disconnected(epoch.unwrap(), String::new(), false);
         let (_, epoch) = requests.submit(job("running")).unwrap();
         let epoch = epoch.unwrap();
         requests.claim(epoch, "running").unwrap();
@@ -315,6 +386,11 @@ mod tests {
         );
         requests.finish(epoch, "running", Ok("late".into()));
         assert_eq!(requests.status().unwrap().state, RequestPhase::Uncertain);
+        let (receipt, launch) = requests.submit(job("running")).unwrap();
+        assert_eq!(receipt.state, RequestPhase::Uncertain);
+        assert!(launch.is_none());
+        assert!(requests.submit(job("next")).is_err());
+        assert!(!requests.disconnected(epoch, String::new(), true));
         let (_, next) = requests.submit(job("next")).unwrap();
         assert!(requests.claim(next.unwrap(), "next").is_some());
     }
@@ -391,13 +467,94 @@ mod tests {
         let clone = requests.clone();
         let blocked = thread::spawn(move || clone.poll(lease, cursor, Duration::from_secs(30)));
         requests.reset();
-        let next = requests.submit(job("new")).unwrap().1.unwrap();
         assert!(blocked.join().unwrap().is_none());
+        assert!(requests.submit(job("new")).is_err());
+        requests.disconnected(lease, String::new(), false);
+        let next = requests.submit(job("new")).unwrap().1.unwrap();
+        // A duplicated acknowledgement from the previous supervisor cannot release its successor.
+        requests.disconnected(lease, String::new(), false);
+        assert!(requests.is_current(next));
         assert_ne!(lease, next);
         requests.finish(lease, "old", Ok("late reply".into()));
         assert!(!requests.is_running(lease, "old"));
         assert_eq!(requests.status().unwrap().request_id, "new");
         assert_eq!(requests.status().unwrap().state, RequestPhase::Queued);
+    }
+
+    #[test]
+    fn a_cancelled_generation_that_never_spawned_is_released_by_the_supervisor() {
+        let queue = Arc::new(AgentRequests::default());
+        let generation = queue
+            .submit(job("cancel-before-launch"))
+            .unwrap()
+            .1
+            .unwrap();
+        queue.cancel("cancel-before-launch").unwrap();
+        assert!(queue.submit(job("retry")).is_err());
+
+        crate::infrastructure::agent_worker::start(queue.clone(), generation, |_, _, _| {
+            panic!("a cancelled request reached a coding agent")
+        });
+        let (state, timeout) = queue
+            .changed
+            .wait_timeout_while(queue.state.lock().unwrap(), Duration::from_secs(3), |s| {
+                s.worker != Worker::Idle
+            })
+            .unwrap();
+        assert!(
+            !timeout.timed_out(),
+            "pre-launch cancellation must acknowledge supervisor exit"
+        );
+        drop(state);
+        assert!(queue.submit(job("retry")).unwrap().1.is_some());
+    }
+
+    #[test]
+    fn closed_windows_hold_their_cli_session_until_cleanup_finishes() {
+        use crate::application::{DagNotifier, DocumentWindows, RunState};
+        use crate::domain::Dag;
+        struct Quiet;
+        impl DagNotifier for Quiet {
+            fn replaced(&self, _: &Dag, _: u64) {}
+            fn run_changed(&self, _: &RunState) {}
+        }
+
+        let windows = DocumentWindows::default();
+        let first = windows.register(|_| Box::new(Quiet));
+        let second = windows.register(|_| Box::new(Quiet));
+        let independent = windows.register(|_| Box::new(Quiet));
+        let first_queue = windows.get(&first).unwrap().requests.clone();
+        let next_queue = windows.get(&second).unwrap().requests.clone();
+        let conversation = uuid::Uuid::new_v4();
+        let mut original = job("first");
+        original.session_id = Some(conversation.to_string());
+        let mut resume = job("resume");
+        resume.session_id = Some(conversation.to_string().to_uppercase());
+        let generation = first_queue.submit(original).unwrap().1.unwrap();
+        // A replacement worker still owns the unclaimed job and its reservation.
+        assert!(first_queue.disconnected(generation, "lost before claim".into(), true));
+        assert!(next_queue.submit(resume.clone()).is_err());
+        first_queue.claim(generation, "first").unwrap();
+        assert!(next_queue.submit(resume.clone()).is_err());
+
+        windows.remove(&first);
+        assert!(!first_queue.is_running(generation, "first"));
+        let mut other_provider = resume.clone();
+        other_provider.agent = AgentKind::Pi;
+        assert!(windows
+            .get(&independent)
+            .unwrap()
+            .requests
+            .submit(other_provider)
+            .is_ok());
+        assert!(next_queue.submit(resume.clone()).is_err());
+        // Losing the retired worker's connection must not trigger its retry.
+        assert!(!first_queue.disconnected(generation, String::new(), true));
+        let next = next_queue.submit(resume.clone()).unwrap().1.unwrap();
+        next_queue.claim(next, &resume.request_id).unwrap();
+        next_queue.finish(next, &resume.request_id, Ok("done".into()));
+        resume.request_id = "again".into();
+        assert!(first_queue.submit(resume).is_ok());
     }
 
     #[test]

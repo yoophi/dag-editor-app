@@ -5,7 +5,7 @@ pub mod templates;
 pub use document_data::DocumentData;
 
 use crate::{
-    application::{DagNotifier, DocumentStore, RunState},
+    application::{DagNotifier, DocumentStore, PublishFile, RunState},
     domain::Dag,
 };
 use std::{
@@ -117,7 +117,8 @@ impl DocumentStore for FileStore {
             .map_err(|error| format!("The file is not a valid DAG document: {error}"))
     }
 
-    fn write(&self, document: &Dag) -> Result<(), String> {
+    /// Dropping the returned operation discards the private file without changing the destination.
+    fn stage(&self, document: &Dag) -> Result<PublishFile, String> {
         let directory = self
             .path
             .parent()
@@ -149,9 +150,12 @@ impl DocumentStore for FileStore {
         temp.as_file()
             .sync_all()
             .map_err(|error| format!("Could not sync the save file: {error}"))?;
-        temp.persist(&self.path)
-            .map_err(|error| format!("Could not replace the save file: {error}"))?;
-        Ok(())
+        let destination = self.path.clone();
+        Ok(Box::new(move || {
+            temp.persist(destination)
+                .map_err(|error| format!("Could not replace the save file: {error}"))?;
+            Ok(())
+        }))
     }
 }
 

@@ -1,6 +1,6 @@
 //! A local child polls its owning window over inherited pipes. Only accepted requests
 //! reach a coding CLI. Closing the parent writer also cancels an in-flight CLI.
-use super::agent_cli::run_agent;
+use super::agent_cli::{child_exited, run_agent, CliOwner};
 use crate::application::agent_requests::{AgentJob, AgentRequests, RequestError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
@@ -25,10 +25,6 @@ enum WorkerMessage {
     },
     Claim {
         request_id: String,
-    },
-    Started {
-        request_id: String,
-        pid: u32,
     },
     Completed {
         request_id: String,
@@ -104,19 +100,7 @@ pub fn run_stdio() -> Result<(), String> {
                 if cancelled.load(Ordering::Acquire) {
                     break;
                 }
-                let reply = run_agent(
-                    &job,
-                    |pid| {
-                        send(
-                            &mut output,
-                            &WorkerMessage::Started {
-                                request_id: request_id.clone(),
-                                pid,
-                            },
-                        )
-                    },
-                    || cancelled.load(Ordering::Acquire),
-                );
+                let reply = run_agent(&job, CliOwner::Worker, || cancelled.load(Ordering::Acquire));
                 let message = match reply {
                     Ok(reply) => WorkerMessage::Completed {
                         request_id,
@@ -146,6 +130,11 @@ pub fn start(
             // A single reconnect covers a worker disappearing between polling and claiming.
             for attempt in 0..2 {
                 if !worker_queue.is_current(generation) {
+                    worker_queue.disconnected(
+                        generation,
+                        "워커 시작이 취소되었습니다.".into(),
+                        false,
+                    );
                     return;
                 }
                 let result = run_process(&worker_queue, generation, &on_session);
@@ -167,64 +156,57 @@ fn run_process(
     generation: u64,
     on_session: &impl Fn(u64, &AgentJob, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    let mut child = command
-        .arg("--agent-worker")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("워커를 시작할 수 없습니다. {e}"))?;
-    let input = child.stdin.take().expect("piped stdin");
-    let output = child.stdout.take().expect("piped stdout");
+    // Inherit the desktop's group. The worker only enters its own group while spawning
+    // a CLI, which leaves the desktop holding the group owner's unreaped Child.
+    let mut worker = WorkerChild(
+        Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+            .arg("--agent-worker")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("워커를 시작할 수 없습니다. {e}"))?,
+    );
+    let input = worker.0.stdin.take().expect("piped stdin");
+    let output = worker.0.stdout.take().expect("piped stdout");
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || receive(BufReader::new(output), |msg| tx.send(msg).is_ok()));
-    // Pump owns stdin so the child observes EOF before we wait for its cleanup.
-    let mut active_cli = None;
-    let result = serve(queue, generation, on_session, input, &rx, &mut active_cli);
-    // serve dropped stdin. A healthy worker will cancel and reap the CLI itself.
-    reap(&mut child, active_cli);
-    result
+    thread::Builder::new()
+        .name("agent-worker-replies".into())
+        .spawn(move || receive(BufReader::new(output), |msg| tx.send(msg).is_ok()))
+        .map_err(|error| error.to_string())?;
+    // serve drops stdin before WorkerChild finalizes the entire process group. Only
+    // then may the caller acknowledge disconnection and admit another request.
+    serve(queue, generation, on_session, input, &rx)
 }
 
-fn reap(child: &mut Child, active_cli: Option<u32>) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Ok(Some(status)) = child.try_wait() {
-            if !status.success() {
-                if let Some(pid) = active_cli {
-                    super::agent_cli::kill_cli_group(pid);
+struct WorkerChild(Child);
+
+impl Drop for WorkerChild {
+    fn drop(&mut self) {
+        let worker = &mut self.0;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match child_exited(worker, false) {
+                Ok(true) => break,
+                Ok(false) if Instant::now() < deadline => thread::sleep(CHECK_STOP),
+                Err(_) => {
+                    // Never signal a numeric group if ownership cannot be observed.
+                    // Stdin has closed, so wait for cooperative shutdown before admitting another job.
+                    let _ = worker.wait();
+                    return;
+                }
+                Ok(false) => {
+                    #[cfg(windows)]
+                    super::agent_cli::kill_cli_group(worker.id());
+                    let _ = worker.kill();
+                    break;
                 }
             }
-            return;
         }
-        if Instant::now() >= deadline {
-            break;
-        }
-        thread::sleep(CHECK_STOP);
+        #[cfg(unix)]
+        super::agent_cli::clean_worker_group(worker);
+        let _ = worker.wait();
     }
-    if let Some(pid) = active_cli {
-        super::agent_cli::kill_cli_group(pid);
-    }
-    kill_worker_tree(child);
-    let _ = child.wait();
-}
-
-fn kill_worker_tree(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
-    #[cfg(windows)]
-    let _ = Command::new("taskkill")
-        .args(["/PID", &child.id().to_string(), "/T", "/F"])
-        .output();
-    let _ = child.kill();
 }
 
 fn serve(
@@ -233,7 +215,6 @@ fn serve(
     on_session: &impl Fn(u64, &AgentJob, &str) -> Result<(), String>,
     mut input: impl Write,
     rx: &mpsc::Receiver<WorkerMessage>,
-    active_cli: &mut Option<u32>,
 ) -> Result<(), String> {
     let mut running: Option<AgentJob> = None;
     while queue.is_current(generation) {
@@ -262,17 +243,6 @@ fn serve(
                 send(&mut input, &AppMessage::Run(job.clone()))?;
                 running = Some(job);
             }
-            WorkerMessage::Started { request_id, pid } => {
-                if pid < 2
-                    || active_cli.is_some()
-                    || running
-                        .as_ref()
-                        .is_none_or(|job| job.request_id != request_id)
-                {
-                    return Err("알 수 없는 CLI 시작 알림입니다.".into());
-                }
-                *active_cli = Some(pid);
-            }
             WorkerMessage::Completed {
                 request_id,
                 session_id,
@@ -282,7 +252,6 @@ fn serve(
                     .take()
                     .filter(|job| job.request_id == request_id)
                     .ok_or_else(|| "알 수 없는 워커 응답입니다.".to_owned())?;
-                *active_cli = None;
                 let result = on_session(generation, &job, &session_id)
                     .map(|()| text)
                     .map_err(RequestError::uncertain);
@@ -295,7 +264,6 @@ fn serve(
                 {
                     return Err("알 수 없는 워커 오류입니다.".into());
                 }
-                *active_cli = None;
                 queue.finish(generation, &request_id, Err(error));
             }
         }
@@ -306,34 +274,106 @@ fn serve(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::os::unix::process::CommandExt;
+    use std::{
+        io::Read,
+        os::{
+            fd::OwnedFd,
+            unix::{
+                net::{UnixListener, UnixStream},
+                process::CommandExt,
+            },
+        },
+        path::Path,
+    };
+
+    const CRASH_POINT: &str = "PROMPTDAG_TEST_WORKER_CRASH_POINT";
+
+    // This runs in a fresh test process. The inherited socket stays open in the CLI,
+    // so EOF proves cleanup even on systems that delay reaping orphaned zombies.
+    fn crash_fixture(point: &str) {
+        let mut socket = UnixStream::connect("s").unwrap();
+        let mut cli = None;
+        if point != "before-spawn" {
+            let desktop_group = unsafe { libc::getpgrp() };
+            assert_eq!(unsafe { libc::setpgid(0, 0) }, 0);
+            cli = Some(
+                Command::new("/bin/sleep")
+                    .arg("60")
+                    .stdout(Stdio::from(OwnedFd::from(socket.try_clone().unwrap())))
+                    .spawn()
+                    .unwrap(),
+            );
+            if point != "during-spawn" {
+                assert_eq!(unsafe { libc::setpgid(0, desktop_group) }, 0);
+            }
+        }
+        if point == "after-reap" {
+            let mut cli = cli.take().unwrap();
+            cli.kill().unwrap();
+            cli.wait().unwrap();
+        }
+        socket.write_all(b"R").unwrap();
+        thread::sleep(Duration::from_secs(60));
+    }
 
     #[test]
-    fn reaps_registered_cli_when_the_worker_dies_abruptly() {
-        let mut worker = Command::new("/bin/sleep")
-            .arg("60")
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        let mut cli = Command::new("/bin/sleep")
-            .arg("60")
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        worker.kill().unwrap();
-        reap(&mut worker, Some(cli.id()));
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            if let Some(status) = cli.try_wait().unwrap() {
-                assert!(!status.success());
-                break;
-            }
-            if Instant::now() >= deadline {
-                let _ = cli.kill();
-                let _ = cli.wait();
-                panic!("the registered CLI survived worker death");
-            }
-            thread::sleep(Duration::from_millis(10));
+    fn supervisor_kills_only_members_of_its_unreaped_workers_group() {
+        if let Ok(point) = std::env::var(CRASH_POINT) {
+            crash_fixture(&point);
+            return;
         }
+        let temp = tempfile::tempdir().unwrap();
+        let listener = UnixListener::bind(temp.path().join("s")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let name = concat!(
+            module_path!(),
+            "::supervisor_kills_only_members_of_its_unreaped_workers_group"
+        );
+        let test_name = name.split_once("::").unwrap().1;
+        let mut unrelated = Command::new("/bin/sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        for point in ["before-spawn", "during-spawn", "active", "after-reap"] {
+            run_crash_case(&listener, temp.path(), test_name, point);
+            assert!(unrelated.try_wait().unwrap().is_none(), "{point}");
+        }
+        unrelated.kill().unwrap();
+        unrelated.wait().unwrap();
+    }
+
+    fn run_crash_case(listener: &UnixListener, directory: &Path, test_name: &str, point: &str) {
+        let mut worker = WorkerChild(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test_name])
+                .current_dir(directory)
+                .env(CRASH_POINT, point)
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut socket = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error)
+                    if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                Err(error) => panic!("worker fixture {point}: {error}"),
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut byte = [0];
+        socket.read_exact(&mut byte).unwrap();
+        assert_eq!(byte, [b'R']);
+        worker.0.kill().unwrap();
+        drop(worker);
+        assert_eq!(socket.read(&mut byte).unwrap(), 0, "{point}");
     }
 }
