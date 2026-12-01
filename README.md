@@ -19,6 +19,7 @@ flowchart LR
 Node.js 22.12 이상, pnpm 9.10, Rust와 운영체제에 맞는 Tauri 빌드 환경이 필요하다.
 
 ```sh
+git submodule update --init
 pnpm install --frozen-lockfile
 pnpm dev
 ```
