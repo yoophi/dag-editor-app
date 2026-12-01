@@ -8,6 +8,7 @@ export { ConditionNode } from "./ui/condition-node";
 export { HoveredNode, hoverRelations } from "./ui/hovered";
 export { TaskNode } from "./ui/task-node";
 export { ContextNode } from "./ui/context-node";
+export { NoteNode } from "./ui/note-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
   boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, statusLabels, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,

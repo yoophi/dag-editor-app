@@ -35,8 +35,8 @@ impl RunState {
             .iter()
             .find(|n| n.id == report.node)
             .ok_or_else(|| format!("Unknown step: {}", report.node))?;
-        if node.kind == Kind::Context {
-            return Err("A context note is not an executable step.".into());
+        if matches!(node.kind, Kind::Context | Kind::Note) {
+            return Err("A context or note is not an executable step.".into());
         }
         if let Some(reason) = &report.reason {
             if reason.trim().is_empty() {

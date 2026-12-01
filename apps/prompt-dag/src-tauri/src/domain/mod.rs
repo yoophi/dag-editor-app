@@ -40,6 +40,8 @@ pub enum Kind {
     Subdag,
     /// Guidance rather than a step; its lines mark the steps it is for.
     Context,
+    /// A remark for whoever looks at the canvas: no lines, and nothing of it reaches the prompt.
+    Note,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -173,10 +175,14 @@ impl Dag {
 
         let mut indegree = HashMap::<&str, usize>::new();
         let mut conditions = HashSet::new();
+        let mut notes = HashSet::new();
         for node in &self.nodes {
             let id = node.id.as_str();
             if node.kind == Kind::Condition {
                 conditions.insert(id);
+            }
+            if node.kind == Kind::Note {
+                notes.insert(id);
             }
             if node
                 .color
@@ -207,6 +213,9 @@ impl Dag {
             let (source, target) = (edge.source.as_str(), edge.target.as_str());
             if !indegree.contains_key(source) || !seen.insert((source, target)) {
                 return Err("The document contains a dangling or duplicate edge.");
+            }
+            if notes.contains(source) || notes.contains(target) {
+                return Err("A note stands alone: no line may start or end at it.");
             }
             if edge.branch.is_some() != conditions.contains(source) {
                 return Err("Only edges leaving a condition carry a branch, and they must.");

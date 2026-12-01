@@ -315,3 +315,18 @@ test("sample DAGs are acyclic and survive the React Flow round trip", () => {
     expect(toDag(flow.nodes, flow.edges)).toEqual(bent);
   }
 });
+
+test("a note is for people only: the prompt, the canvas round trip and a stack leave it as it is", () => {
+  const dag: Dag = {
+    version: 2,
+    nodes: [node("a", "첫 작업"), node("memo", "사람용 메모", { kind: "note" }), node("b", "둘째 작업")],
+    edges: [{ source: "a", target: "b" }],
+  };
+  const withNote = composePrompt(dag);
+  expect(withNote).toBe(composePrompt({ ...dag, nodes: dag.nodes.filter((step) => step.id !== "memo") }));
+  expect(withNote).not.toContain("메모");
+  expect(toDag(fromDag(dag).nodes, fromDag(dag).edges).nodes[1].kind).toBe("note");
+  const stacked = stackVertically(dag, new Set(["a", "memo", "b"]));
+  expect(typeof stacked).not.toBe("string");
+  expect((stacked as Dag).nodes[1]).toEqual(dag.nodes[1]);
+});

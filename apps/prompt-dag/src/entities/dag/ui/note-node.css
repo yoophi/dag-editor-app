@@ -1,0 +1,28 @@
+.note-node {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 190px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #d9c46a;
+  border-radius: 2px;
+  box-shadow: 1px 2px 4px rgb(0 0 0 / .12);
+  color: #4a4220;
+  background: #fff6c7;
+  font-size: 12px;
+}
+.note-node svg { flex: none; margin-top: 1px; color: #b39b2f; }
+.note-node div { min-width: 0; }
+.note-node strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-node p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+}
+.note-node p:empty { display: none; }

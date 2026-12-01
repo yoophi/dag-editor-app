@@ -376,4 +376,25 @@ mod tests {
             assert!(document.validate().is_err(), "{edges}");
         }
     }
+
+    #[test]
+    fn a_note_round_trips_but_takes_no_lines() {
+        let note = r#"{"id":"n","kind":"note","title":"메모","prompt":"사람용","x":0,"y":0}"#;
+        let alone = parse(&format!(
+            r#"{{"version":2,"nodes":[{note},{{"id":"a","title":"A","x":0,"y":0}}],"edges":[]}}"#
+        ));
+        assert!(alone.validate().is_ok());
+        assert!(serde_json::to_string(&DocumentData::from(&alone))
+            .unwrap()
+            .contains(r#""kind":"note""#));
+        for edges in [
+            r#"[{"source":"n","target":"a"}]"#,
+            r#"[{"source":"a","target":"n"}]"#,
+        ] {
+            let joined = parse(&format!(
+                r#"{{"version":2,"nodes":[{note},{{"id":"a","title":"A","x":0,"y":0}}],"edges":{edges}}}"#
+            ));
+            assert!(joined.validate().is_err(), "{edges}");
+        }
+    }
 }

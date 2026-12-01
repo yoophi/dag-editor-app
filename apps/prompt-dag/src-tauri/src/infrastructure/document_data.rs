@@ -35,6 +35,7 @@ enum KindData {
     Condition,
     Subdag,
     Context,
+    Note,
 }
 
 fn current() -> u8 {
