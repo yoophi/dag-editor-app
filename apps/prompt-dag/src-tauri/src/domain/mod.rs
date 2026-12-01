@@ -40,6 +40,8 @@ pub enum Kind {
     Subdag,
     /// Guidance rather than a step; its lines mark the steps it is for.
     Context,
+    /// A remark for whoever looks at the canvas: no lines, and nothing of it reaches the prompt.
+    Note,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +70,8 @@ pub struct Node {
     pub y: f64,
     /// The nested DAG of a `Kind::Subdag` node, shown as one box.
     pub dag: Option<Dag>,
+    /// What a sub DAG repeats over ("each open issue"): its steps run once for every item.
+    pub each: Option<String>,
     /// The node's own background, `#rrggbb`.
     pub color: Option<String>,
     /// A condition turned for a vertical stack: then leaves at the bottom, else on the right.
@@ -173,10 +177,14 @@ impl Dag {
 
         let mut indegree = HashMap::<&str, usize>::new();
         let mut conditions = HashSet::new();
+        let mut notes = HashSet::new();
         for node in &self.nodes {
             let id = node.id.as_str();
             if node.kind == Kind::Condition {
                 conditions.insert(id);
+            }
+            if node.kind == Kind::Note {
+                notes.insert(id);
             }
             if node
                 .color
@@ -184,6 +192,13 @@ impl Dag {
                 .is_some_and(|colour| !is_hex_colour(colour))
             {
                 return Err("A colour must look like #rrggbb.");
+            }
+            if node.each.as_deref().is_some_and(|each| {
+                node.kind != Kind::Subdag
+                    || each.trim().is_empty()
+                    || each.chars().count() > MAX_TITLE_LENGTH
+            }) {
+                return Err("Only a sub DAG repeats, over items named in at most 160 characters.");
             }
             match (&node.dag, node.kind == Kind::Subdag) {
                 (Some(dag), true) => dag.validate_at(depth + 1)?,
@@ -207,6 +222,9 @@ impl Dag {
             let (source, target) = (edge.source.as_str(), edge.target.as_str());
             if !indegree.contains_key(source) || !seen.insert((source, target)) {
                 return Err("The document contains a dangling or duplicate edge.");
+            }
+            if notes.contains(source) || notes.contains(target) {
+                return Err("A note stands alone: no line may start or end at it.");
             }
             if edge.branch.is_some() != conditions.contains(source) {
                 return Err("Only edges leaving a condition carry a branch, and they must.");

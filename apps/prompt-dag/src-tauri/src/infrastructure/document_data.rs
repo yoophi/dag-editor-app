@@ -35,6 +35,7 @@ enum KindData {
     Condition,
     Subdag,
     Context,
+    Note,
 }
 
 fn current() -> u8 {
@@ -71,6 +72,8 @@ struct NodeData {
     y: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dag: Option<DocumentData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    each: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     color: Option<String>,
     #[serde(
@@ -164,6 +167,7 @@ impl From<DocumentData> for Dag {
                     x: node.x,
                     y: node.y,
                     dag: node.dag.map(Dag::from),
+                    each: node.each,
                     color: node.color,
                     then_down: node.then_down,
                     status: if node.done { Status::Done } else { node.status },
@@ -216,6 +220,7 @@ impl From<&Dag> for DocumentData {
                     x: node.x,
                     y: node.y,
                     dag: node.dag.as_ref().map(DocumentData::from),
+                    each: node.each.clone(),
                     color: node.color.clone(),
                     then_down: node.then_down,
                     status: node.status,

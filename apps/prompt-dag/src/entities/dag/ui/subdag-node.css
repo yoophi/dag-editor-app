@@ -47,3 +47,10 @@
 }
 .subdag-inside span[data-kind="condition"] { border-color: #b7791f; border-radius: 50% / 50%; background: #fdf3d7; }
 .subdag-inside span[data-kind="subdag"] { border-color: #5b6f9c; background: #eef1f9; }
+
+/* a loop names what it repeats over under its title */
+.subdag-each { display: block; margin-top: 2px; color: #5b6f9c; font-size: 11px; font-weight: 600; font-style: normal; }
+.subdag-node[data-loop="true"] { border-style: dashed; border-color: #3d7f8c; background: #e3f1f2; box-shadow: none; }
+.subdag-node[data-loop="true"] > svg, .subdag-node[data-loop="true"] .subdag-each { color: #3d7f8c; }
+.subdag-inside span[data-kind="context"] { border: 1.5px dashed #6b8f71; border-radius: 2px 12px 2px 2px; background: #ecf4ea; font-style: italic; }
+.subdag-inside span[data-kind="note"] { border-color: #d9c46a; background: #fff6c7; }

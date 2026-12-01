@@ -7,6 +7,7 @@ import { reportFor } from "../model/run-state";
 import type { DagEdge } from "../model/document";
 import { stepRoute } from "../model/layout";
 import { useTouching } from "./hovered";
+import { isStackedBelow } from "./stacked";
 import "./bend-edge.css";
 
 type Point = { x: number; y: number };
@@ -39,7 +40,7 @@ export function BendEdge(props: EdgeProps<DagEdge>) {
     const [above, below] = [from.internals.positionAbsolute, to.internals.positionAbsolute];
     const [fromX, toX] = [above.x + (from.measured.width ?? 0) / 2, below.x + (to.measured.width ?? 0) / 2];
     const bottom = above.y + (from.measured.height ?? 0);
-    if (below.y > bottom && below.x < above.x + (from.measured.width ?? 0)) {
+    if (isStackedBelow(from, to)) {
       ends = { ...props, targetX: toX, targetY: below.y, targetPosition: Position.Top };
       if (!props.sourceHandleId) ends = { ...ends, sourceX: fromX, sourceY: bottom, sourcePosition: Position.Bottom };
     }
