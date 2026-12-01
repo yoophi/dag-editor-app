@@ -1,9 +1,11 @@
+pub mod agent_cli;
+pub mod agent_worker;
 mod document_data;
 pub mod templates;
 pub use document_data::DocumentData;
 
 use crate::{
-    application::{DagNotifier, DocumentStore, RunState},
+    application::{DagNotifier, DocumentStore, PublishFile, RunState},
     domain::Dag,
 };
 use std::{
@@ -115,7 +117,8 @@ impl DocumentStore for FileStore {
             .map_err(|error| format!("The file is not a valid DAG document: {error}"))
     }
 
-    fn write(&self, document: &Dag) -> Result<(), String> {
+    /// Dropping the returned operation discards the private file without changing the destination.
+    fn stage(&self, document: &Dag) -> Result<PublishFile, String> {
         let directory = self
             .path
             .parent()
@@ -147,9 +150,12 @@ impl DocumentStore for FileStore {
         temp.as_file()
             .sync_all()
             .map_err(|error| format!("Could not sync the save file: {error}"))?;
-        temp.persist(&self.path)
-            .map_err(|error| format!("Could not replace the save file: {error}"))?;
-        Ok(())
+        let destination = self.path.clone();
+        Ok(Box::new(move || {
+            temp.persist(destination)
+                .map_err(|error| format!("Could not replace the save file: {error}"))?;
+            Ok(())
+        }))
     }
 }
 
@@ -160,6 +166,34 @@ mod tests {
 
     fn parse(json: &str) -> Dag {
         Dag::from(serde_json::from_str::<DocumentData>(json).unwrap())
+    }
+
+    #[test]
+    fn root_binding_survives_json_and_yaml_without_entering_sub_dags() {
+        let directory = tempfile::tempdir().unwrap();
+        for extension in ["json", "yaml"] {
+            let path = directory.path().join(format!("test.dag.{extension}"));
+            let store = FileStore::new(path.clone());
+            let mut document = parse(
+                r#"{"version":1,"nodes":[{"id":"g","kind":"subdag","x":0,"y":0,"title":"nested","dag":{"nodes":[],"edges":[]}}],"edges":[]}"#,
+            );
+            document.ensure_document_id();
+            let binding = document.document_id.clone();
+            document.ensure_document_id();
+            assert_eq!(document.document_id, binding);
+            document.workspace = Some(crate::domain::Workspace {
+                directory: Some("/my project".into()),
+                agent: Some(crate::domain::AgentKind::Pi),
+                session_id: Some("from-agent".into()),
+            });
+            save_document(&store, &document).unwrap();
+            let text = std::fs::read_to_string(path).unwrap();
+            assert_eq!(text.matches("documentId").count(), 1);
+            assert!(text.contains("sessionId"));
+            assert_eq!(open_document(&store).unwrap(), document);
+            document.nodes[0].dag.as_mut().unwrap().document_id = binding;
+            assert!(document.validate().is_err());
+        }
     }
 
     #[test]

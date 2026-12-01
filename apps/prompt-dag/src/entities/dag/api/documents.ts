@@ -7,8 +7,8 @@ export function openDocument() {
   return invoke<{ document: Dag; path: string } | null>("open_dag");
 }
 
-export function saveDocument(document: Dag, previousPath: string | null) {
-  return invoke<string | null>("save_dag", { document, previousPath });
+export function saveDocument(documentId: string, forkId: string) {
+  return invoke<(AgentDocument & { path: string; savedDocument?: Dag }) | null>("save_dag", { documentId, forkId });
 }
 
 type AgentDocument = { document: Dag; revision: number };
@@ -21,6 +21,10 @@ export function liveDocument() {
 /** Reports what the user sees now, so coding agents reading over MCP get the same DAG and prompt. */
 export function syncDocument(document: Dag, prompts: Record<string, string>, path: string | null, revision: number) {
   return invoke<void>("sync_dag", { document, prompts, path, revision });
+}
+
+export function switchDocument(document: Dag, prompts: Record<string, string>, path: string | null, revision: number, previousDocumentId: string) {
+  return invoke<number>("switch_dag", { document, prompts, path, revision, previousDocumentId });
 }
 
 /** Calls back whenever a coding agent replaces the DAG over MCP. Resolves to the function that stops listening. */

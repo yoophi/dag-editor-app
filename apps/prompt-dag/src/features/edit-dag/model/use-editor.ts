@@ -1,16 +1,30 @@
+import { connectDocument, enqueueSync } from "./document-sync";
+import { IncomingEdits } from "./incoming-edits";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { addEdge, useEdgesState, useNodesState, useReactFlow, type Connection, type EdgeChange, type NodeChange } from "@xyflow/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  alignNodes, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
+  agentRequestStatus, isActiveRequest, alignNodes, applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange, boxOf, distributeNodes, snapToGuides, type Alignment, type Guides,
   emptyRun, visibleRun, getRunState, onRunState, setRunMode,
-  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, syncDocument,
-  starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type Status,
+  boundary, changedNodes, collapse, composePrompt, createsCycle, defaultBlockColor, expand, holds, isGhost, lastSerial, renameNode, stackVertically, fromDag, listTemplates, liveDocument, maxNodes, onAgentDocument, openDocument, saveDocument, switchDocument, syncDocument,
+  starter, starterName, toDag, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type Status, type Workspace,
 } from "../../../entities/dag";
 
 const initial = fromDag(starter);
 const blank: Dag = { version: 2, nodes: [], edges: [] };
+
+/** Use the same canvas representation for disk snapshots and live edits when tracking unsaved changes. */
+function rootDocument(source: Dag, template = false) {
+  const canvas = fromDag(source);
+  return { ...toDag(canvas.nodes, canvas.edges), serial: lastSerial(source) || undefined, ...documentBinding(source, template) };
+}
+
+function documentPrompts(document: Dag) {
+  return {
+    markdown: composePrompt(document, "markdown"), xml: composePrompt(document, "xml"), checklist: composePrompt(document, "checklist"),
+  };
+}
 
 export function useEditor() {
   const flow = useReactFlow<DagNode, DagEdge>();
@@ -26,25 +40,28 @@ export function useEditor() {
   const view = useMemo(() => toDag(nodes, edges), [nodes, edges]);
   // the highest T-n number given out so far; it only grows, so a deleted step's id is never reused
   const [serial, setSerial] = useState(() => lastSerial(starter));
-  const dag = useMemo(() => ({
+  const [binding, setBinding] = useState(() => documentBinding(starter));
+  const graph = useMemo(() => ({
     ...stack.reduceRight<Dag>((inner, frame) => ({
       ...frame.parent,
       nodes: frame.parent.nodes.map((node) => node.id === frame.id ? { ...node, dag: inner } : node),
     }), view),
     serial: serial || undefined,
   }), [view, stack, serial]);
+  const dag = useMemo(() => ({ ...graph, ...binding }), [graph, binding]);
+  const graphSnapshot = useMemo(() => JSON.stringify(graph), [graph]);
   const snapshot = useMemo(() => JSON.stringify(dag), [dag]);
   // moving things around does not change the prompt, so it is only recomposed when the structure or wording does
-  const structure = useMemo(() => JSON.stringify(dag, (key, value) =>
-    key === "x" || key === "y" || key === "bend" || key === "width" || key === "height" ? undefined : value), [dag]);
-  const prompts = useMemo(() => ({
-    markdown: composePrompt(dag, "markdown"), xml: composePrompt(dag, "xml"), checklist: composePrompt(dag, "checklist"),
-  }), [structure]);
+  const structure = useMemo(() => JSON.stringify(graph, (key, value) =>
+    key === "x" || key === "y" || key === "bend" || key === "width" || key === "height" ? undefined : value), [graph]);
+  const prompts = useMemo(() => documentPrompts(graph), [structure]);
   const [saved, setSaved] = useState(snapshot);
   const [documentKey, setDocumentKey] = useState(0);
+  const [documentGeneration, setDocumentGeneration] = useState(0);
   const [guides, setGuides] = useState<Guides>({});
   const [linked, setLinked] = useState(false);
   const [revision, setRevision] = useState(0);
+  const pendingSync = useRef(Promise.resolve());
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [run, setRun] = useState(emptyRun);
@@ -88,19 +105,60 @@ export function useEditor() {
   const dropPosition = useRef<{ x: number; y: number } | null>(null);
   const forward = edges.filter((edge) => !edge.animated);
   const commonShape = edges.every((edge) => edge.data?.shape === edges[0].data?.shape) ? edges[0]?.data?.shape : undefined;
-  const latest = useRef(dag);
+  const latest = useRef<Dag>(dag);
+  const base = useRef<Dag>(dag);
+  const activeId = useRef(binding.documentId);
+  const seenRevision = useRef(-1);
+  const attached = useRef(false);
+  const incomingEdits = useRef(new IncomingEdits());
+  const agentInput = useRef({ draft: false, unsentText: "", submitting: false });
+  const carryAgentDraft = useRef("");
   latest.current = dag;
   const dirty = snapshot !== saved;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
+  async function canLeaveDocument(closing = false) {
+    const documentId = activeId.current;
+    let running = agentInput.current.submitting;
+    let statusUnavailable = false;
+    if (attached.current && !running) {
+      try {
+        running = isActiveRequest(await agentRequestStatus(documentId));
+      } catch (cause) {
+        if (!closing) throw cause;
+        statusUnavailable = true;
+      }
+    }
+    if (running || agentInput.current.submitting) {
+      setError("에이전트 요청이 진행 중입니다. 완료를 기다리거나 에이전트 탭에서 취소해 주세요.");
+      return false;
+    }
+    if (documentId !== activeId.current) return false;
+    const unsaved = [dirtyRef.current && "저장하지 않은 문서 변경", agentInput.current.draft && "작성 중인 에이전트 입력"].filter(Boolean).join(" 및 ");
+    if (statusUnavailable) {
+      const close = unsaved ? `${unsaved}을 버리고 창을 닫을까요?` : "창을 닫을까요?";
+      return window.confirm(`에이전트 요청 상태를 확인할 수 없어 진행 중인 요청이 중단될 수 있습니다. ${close}`);
+    }
+    return !unsaved || window.confirm(`${unsaved}을 버릴까요?`);
+  }
+
   useEffect(() => {
     if (!isTauri()) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void getCurrentWindow().onCloseRequested((event) => {
-      if (busy.current || (dirtyRef.current && !window.confirm("저장하지 않은 변경 사항을 버리고 닫을까요?"))) {
+    void getCurrentWindow().onCloseRequested(async (event) => {
+      if (busy.current) { event.preventDefault(); return; }
+      busy.current = true;
+      setPending(true);
+      try {
+        if (!await canLeaveDocument(true)) event.preventDefault();
+      } catch (cause) {
         event.preventDefault();
+        setError(String(cause));
+      } finally {
+        busy.current = false;
+        setPending(false);
       }
     }).then((stop) => {
       if (disposed) stop();
@@ -112,58 +170,94 @@ export function useEditor() {
     };
   }, []);
 
+  function applyIncoming(incoming: Dag, revision: number) {
+    if (!incomingEdits.current.shouldApply({ document: incoming, revision }, seenRevision.current, attached.current ? activeId.current : null)) return;
+    const sameDocument = activeId.current === incoming.documentId;
+    const canvas = fromDag(incoming);
+    const canonical = { ...incoming, ...toDag(canvas.nodes, canvas.edges) };
+    const { document, remote, conflicts } = sameDocument && !runLock.current
+      ? applyAgentDocument(base.current, latest.current, canonical)
+      : { document: canonical, remote: canonical, conflicts: [] };
+    const nextBinding = documentBinding(document);
+    const previous = latest.current;
+    activeId.current = nextBinding.documentId;
+    seenRevision.current = revision;
+    base.current = remote;
+    latest.current = document;
+    setBinding(nextBinding);
+    setRevision(revision);
+    if (conflicts.length) setError(`동시 편집 충돌 · 로컬 편집을 유지했습니다 (${conflicts.join(", ")}).`);
+    // The first answer to a question can supply only the session ID. Leave the canvas,
+    // including the current sub-DAG, selection and viewport, in place in that case.
+    if (sameDocument && sameCanvas(previous, document)) return;
+    if (runLock.current) {
+      // Keep the viewport, selection and nested location while a running step changes status.
+      let inner = document;
+      const frames: typeof stack = [];
+      for (const { id } of currentStack.current) {
+        const child = inner.nodes.find((node) => node.id === id)?.dag;
+        if (!child) break;
+        frames.push({ parent: inner, id });
+        inner = child;
+      }
+      const selectedIds = new Set(currentNodes.current.filter((node) => node.selected).map((node) => node.id));
+      show(inner, frames, false);
+      setNodes((updated) => updated.map((node) => selectedIds.has(node.id) ? { ...node, selected: true } : node));
+    } else {
+      show(document, []);
+    }
+    const changed = changedNodes(previous, document);
+    setNotice(`에이전트가 캔버스를 바꿨습니다 (노드 ${changed}개 변경).`);
+  }
+
   // coding agents work on the same DAG over MCP: their replacement lands here, every edit here is reported back
   useEffect(() => {
     if (!isTauri()) return;
-    let disposed = false;
-    let latestRevision = -1;
-    const stop = onAgentDocument(({ document, revision }) => {
-      if (disposed || revision <= latestRevision) return;
-      latestRevision = revision;
-      const next = fromDag(document);
-      const changed = changedNodes(latest.current, toDag(next.nodes, next.edges));
-      if (runLock.current) {
-        // Keep the user's viewport, selection and nested location while a running step changes status.
-        let inner = document;
-        const frames: typeof stack = [];
-        for (const { id } of currentStack.current) {
-          const child = inner.nodes.find((node) => node.id === id)?.dag;
-          if (!child) break;
-          frames.push({ parent: inner, id });
-          inner = child;
+    return connectDocument(
+      (active) => onAgentDocument(({ document, revision }) => { if (active()) applyIncoming(document, revision); }),
+      async (active) => {
+        // Subscribe first so an agent can write as soon as open_window returns.
+        let saved = await liveDocument();
+        if (!active()) return;
+        if (!saved && seenRevision.current < 0) {
+          // Bind the valid startup graph even if the user is still typing an incomplete edit.
+          const initial = base.current;
+          try {
+            await syncDocument(initial, documentPrompts(initial), null, 0);
+          } catch (cause) {
+            saved = await liveDocument();
+            if (!saved) throw cause;
+          }
+          if (!active()) return;
         }
-        const selectedIds = new Set(currentNodes.current.filter((node) => node.selected).map((node) => node.id));
-        show(inner, frames, false);
-        setNodes((updated) => updated.map((node) => selectedIds.has(node.id) ? { ...node, selected: true } : node));
-      } else {
-        show(document, []);
-      }
-      setRevision(revision);
-      setNotice(`에이전트가 캔버스를 바꿨습니다 (노드 ${changed}개 변경).`);
-    });
-    // Subscribe first so an agent can write as soon as open_window returns.
-    void stop.then(() => liveDocument()).then((saved) => {
-      if (disposed) return;
-      if (saved) {
-        setPath(saved.path);
-        if (saved.revision > latestRevision) {
-          latestRevision = saved.revision;
-          show(saved.document, []);
-          setRevision(saved.revision);
+        if (saved) {
+          setPath(saved.path);
+          if (saved.revision > seenRevision.current) applyIncoming(saved.document, saved.revision);
         }
-      }
-      setLinked(true);
-    }).catch((cause: unknown) => { if (!disposed) setError(String(cause)); });
-    return () => {
-      disposed = true;
-      void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
+        attached.current = true;
+        setLinked(true);
+      },
+      (cause) => setError(String(cause)),
+    );
   }, [setNodes, setEdges]);
+
+  async function syncNow() {
+    if (!isTauri()) return;
+    if (!attached.current) throw new Error("문서 연결을 기다려 주세요.");
+    // Deliver local snapshots in order. A pending debounced write must finish before
+    // the explicit flush used by Direct Send, even when both share a webview revision.
+    await enqueueSync(pendingSync, async () => {
+      if (activeId.current !== dag.documentId || seenRevision.current > revision)
+        throw new Error("문서가 갱신되었습니다. 최신 내용을 확인해 주세요.");
+      await syncDocument(dag, prompts, path, revision);
+      if (activeId.current === dag.documentId && seenRevision.current <= revision) base.current = dag;
+    });
+  }
 
   useEffect(() => {
     if (!isTauri() || !linked) return;
-    // a DAG that is invalid for a moment (say, a title being retyped) is not reported; agents keep the last valid one
-    const timer = setTimeout(() => void syncDocument(dag, prompts, path, revision).catch(() => {}), 200);
+    // A temporarily invalid draft stays local. Explicit command sends surface the validation error.
+    const timer = setTimeout(() => void syncNow().catch(() => {}), 200);
     return () => clearTimeout(timer);
   }, [snapshot, linked, path, revision]);
 
@@ -197,8 +291,8 @@ export function useEditor() {
   const [steps, setSteps] = useState({ undo: 0, redo: 0 });
   useEffect(() => {
     const record = history.current;
-    const moment = { view, stack, key: snapshot };
-    if (record.restoring || !record.present || record.present.key === snapshot) {
+    const moment = { view, stack, key: graphSnapshot };
+    if (record.restoring || !record.present || record.present.key === graphSnapshot) {
       record.restoring = false;
       record.present = moment;
       return;
@@ -210,16 +304,16 @@ export function useEditor() {
       setSteps({ undo: record.past.length, redo: 0 });
     }, 400);
     return () => clearTimeout(timer);
-  }, [snapshot]);
+  }, [graphSnapshot]);
 
   /** Steps the document back (`undo`) or forward again. */
   function travel(undo: boolean) {
     if (runLock.current) return;
     const record = history.current;
     const [from, to] = undo ? [record.past, record.future] : [record.future, record.past];
-    const now = { view, stack, key: snapshot };
+    const now = { view, stack, key: graphSnapshot };
     // changes still settling are a state of their own: undoing them returns to `present` without popping
-    const unsettled = record.present !== null && record.present.key !== snapshot;
+    const unsettled = record.present !== null && record.present.key !== graphSnapshot;
     const target = undo && unsettled ? record.present : from.pop();
     if (!target) return;
     to.push(undo && unsettled ? now : record.present ?? now);
@@ -229,19 +323,41 @@ export function useEditor() {
     show(target.view, target.stack, false);
   }
 
-  function replace(document: Dag, filePath: string | null) {
-    // another document starts a history of its own
+  async function replace(document: Dag, filePath: string | null) {
+    const normalized = rootDocument(document, filePath === null);
+    const nextBinding = { documentId: normalized.documentId, workspace: normalized.workspace };
+    let newRevision = revision;
+    if (isTauri()) {
+      incomingEdits.current.beginSwitch(nextBinding.documentId);
+      try {
+        newRevision = await switchDocument(normalized, documentPrompts(normalized), filePath, revision, activeId.current);
+      } catch (cause) {
+        const retained = incomingEdits.current.finishSwitch(activeId.current, seenRevision.current);
+        if (retained) applyIncoming(retained.document, retained.revision);
+        throw cause;
+      }
+    }
+    activeId.current = nextBinding.documentId;
+    seenRevision.current = newRevision;
+    latest.current = normalized;
+    base.current = normalized;
     history.current = { past: [], future: [], present: null, restoring: false };
     setSteps({ undo: 0, redo: 0 });
-    const next = fromDag(document);
-    setSaved(JSON.stringify(toDag(next.nodes, next.edges)));
-    show(document, []);
+    setSaved(filePath && !document.documentId ? "" : JSON.stringify(normalized));
+    setBinding(nextBinding);
+    setRevision(newRevision);
+    show(normalized, []);
+    setSerial(lastSerial(normalized));
     setPath(filePath);
     setError(null);
+    carryAgentDraft.current = "";
+    setDocumentGeneration((generation) => generation + 1);
+    const pendingEdit = incomingEdits.current.finishSwitch(nextBinding.documentId, newRevision);
+    if (pendingEdit) applyIncoming(pendingEdit.document, pendingEdit.revision);
   }
 
-  function canReplace() {
-    return !runLock.current && !busy.current && (!dirty || window.confirm("저장하지 않은 변경 사항을 버릴까요?"));
+  async function canReplace() {
+    return (!isTauri() || attached.current) && !runLock.current && await canLeaveDocument();
   }
 
   async function runFileAction(action: () => Promise<void>) {
@@ -266,7 +382,9 @@ export function useEditor() {
   }
 
   return {
-    nodes, edges, documentKey, guides, locked, switchingRun,
+    nodes, edges, documentKey, documentGeneration, carryAgentDraft, agentInput, guides, locked, switchingRun, dag, revision, syncNow, documentReady: !isTauri() || linked,
+    setWorkspace: (next: Workspace | undefined | ((current: Workspace | undefined) => Workspace | undefined)) =>
+      setBinding((current) => ({ ...current, workspace: workspaceAfterChange(current.workspace, typeof next === "function" ? next(current.workspace) : next) })),
     run: visibleRun(run, stack.length > 0),
     toggleRun: async () => {
       if (switchingRun || busy.current || (isTauri() && !linked)) return;
@@ -274,7 +392,7 @@ export function useEditor() {
       runLock.current = true;
       setSwitchingRun(true);
       try {
-        if (isTauri() && !run.active) await syncDocument(dag, prompts, path, revision);
+        if (isTauri() && !run.active) await syncNow();
         const state = isTauri() ? await setRunMode(!run.active) : { ...emptyRun, active: !run.active };
         if (runEvents.current === before) setRun(state);
       } catch (cause) {
@@ -441,7 +559,7 @@ export function useEditor() {
       setNodes((current) => current.map((node) => ({ ...node, selected: on && node.selectable !== false })));
       setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
     },
-    canUndo: !locked && (steps.undo > 0 || (history.current.present !== null && history.current.present.key !== snapshot)),
+    canUndo: !locked && (steps.undo > 0 || (history.current.present !== null && history.current.present.key !== graphSnapshot)),
     canRedo: !locked && steps.redo > 0,
     undo: () => travel(true),
     redo: () => travel(false),
@@ -488,19 +606,45 @@ export function useEditor() {
       edges: edges.filter((edge) => edge.selected),
     }),
     templateNames: Object.keys(templates),
-    createFrom: (template: string) => { if (templates[template] && canReplace()) replace(templates[template], null); },
-    open: () => {
-      if (canReplace()) void runFileAction(async () => {
-        const opened = await openDocument();
-        if (opened && !runLock.current) replace(opened.document, opened.path);
-      });
-    },
+    createFrom: (template: string) => void runFileAction(async () => {
+      if (templates[template] && await canReplace()) await replace(templates[template], null);
+    }),
+    open: () => void runFileAction(async () => {
+      if (!await canReplace()) return;
+      const opened = await openDocument();
+      if (opened && !runLock.current) await replace(opened.document, opened.path);
+    }),
     save: () => {
       void runFileAction(async () => {
-        const savedPath = await saveDocument(dag, path);
-        if (savedPath !== null) {
-          setPath(savedPath);
-          setSaved(snapshot);
+        await syncNow();
+        const sourceId = dag.documentId;
+        const forkId = crypto.randomUUID();
+        incomingEdits.current.beginSwitch(forkId);
+        try {
+          const result = await saveDocument(sourceId, forkId);
+          if (!result || activeId.current !== sourceId) return;
+          const committed = rootDocument(result.document);
+          const disk = result.savedDocument ? rootDocument(result.savedDocument) : committed;
+          const fork = committed.documentId !== sourceId;
+          // Apply edits received while the picker was open, retaining any unflushed
+          // local input. The old UUID is still the merge base until the fork commits.
+          if (seenRevision.current < result.revision) {
+            applyIncoming({ ...committed, documentId: sourceId }, result.revision);
+          }
+          if (fork) {
+            carryAgentDraft.current = agentInput.current.unsentText;
+            const ws = latest.current.workspace;
+            const binding = { documentId: committed.documentId, workspace: ws && { ...ws, sessionId: undefined } };
+            activeId.current = committed.documentId;
+            base.current = committed;
+            latest.current = { ...latest.current, ...binding };
+            setBinding(binding);
+          }
+          setPath(result.path);
+          setSaved(JSON.stringify(disk));
+        } finally {
+          const retained = incomingEdits.current.finishSwitch(activeId.current, seenRevision.current);
+          if (retained) applyIncoming(retained.document, retained.revision);
         }
       });
     },

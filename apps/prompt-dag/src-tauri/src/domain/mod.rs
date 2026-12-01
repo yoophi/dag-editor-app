@@ -1,3 +1,4 @@
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 const VERSION: u8 = 2;
@@ -8,8 +9,29 @@ const MAX_PROMPT_LENGTH: usize = 20_000;
 const MAX_BLOCKS: usize = 200;
 const MAX_NESTING: usize = 8;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentKind {
+    Claude,
+    Codex,
+    Pi,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dag {
+    pub document_id: Option<String>,
+    pub workspace: Option<Workspace>,
     pub version: u8,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
@@ -112,12 +134,20 @@ fn is_hex_colour(colour: &str) -> bool {
 impl Dag {
     pub fn empty() -> Self {
         Self {
+            document_id: None,
+            workspace: None,
             version: VERSION,
             nodes: Vec::new(),
             edges: Vec::new(),
             blocks: Vec::new(),
             serial: None,
         }
+    }
+
+    /// Called only on a root document, including on the first edit before its webview has started.
+    pub fn ensure_document_id(&mut self) {
+        self.document_id
+            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
     }
 
     /// During a run, the editor may update step statuses while the rest of the document is locked.
@@ -144,6 +174,16 @@ impl Dag {
     }
 
     fn validate_at(&self, depth: usize) -> Result<(), &'static str> {
+        if depth != 0 && (self.document_id.is_some() || self.workspace.is_some()) {
+            return Err("Document ID and workspace belong to the root document.");
+        }
+        if self
+            .document_id
+            .as_deref()
+            .is_some_and(|s| uuid::Uuid::try_parse(s).is_err())
+        {
+            return Err("The document ID must be a UUID.");
+        }
         if depth > MAX_NESTING {
             return Err("Sub DAGs can be nested at most 8 deep.");
         }
