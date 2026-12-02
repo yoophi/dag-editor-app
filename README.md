@@ -228,8 +228,10 @@ pnpm test     # vitest와 cargo test
 pnpm build
 ```
 
+Cargo 명령은 `cargo gc`로 실행한다(`cargo gc build`, `cargo gc test`, `cargo gc clippy` 등). 쓸 수 없게 된 빌드 산출물을 지워 `target/`이 커지지 않게 한다. `brew tap leostera/cargo-gc https://github.com/leostera/cargo-gc && brew install leostera/cargo-gc/cargo-gc` 또는 `cargo install cargo-gc --locked`로 설치한다.
+
 `scripts/smoke.sh`는 앱을 실제로 빌드해 띄우고, MCP로 캔버스를 바꾼 뒤 창이 합성한 프롬프트가 돌아오는지 확인한다. 창이 뜨고, 변경을 받고, 프롬프트를 만드는 경로 전체를 본다. 다른 포트(`PROMPT_DAG_MCP_ADDR`, 기본 `127.0.0.1:7439`)를 쓰므로 앱이 켜져 있어도 돌릴 수 있다. Linux CI의 `scripts/window-clicks.py`는 가상 디스플레이에서 실제 창을 띄우고 `tauri-driver`로 노드 우클릭, 상태 변경, 드래그 선택을 확인한다. 저장 버튼으로 YAML을 쓴 뒤 빈 문서로 전환하고 다시 열어 노드와 선, 재저장한 파일까지 비교한다. 네이티브 파일 선택은 `window-e2e` 기능으로 빌드할 때만 환경변수 `PROMPT_DAG_E2E_DOCUMENT`의 임시 경로를 사용할 수 있다.
 
-로컬에서 로그인된 세 CLI의 실제 세션 재개를 확인하려면 `cargo test --locked real_provider_ -- --ignored --nocapture`를 실행한다. 각 CLI가 임시 문서를 두 번 편집하므로 모델 사용량이 발생한다. 워커 연결 종료와 중복 처리 검사는 `python3 scripts/agent-worker-smoke.py target/debug/prompt-dag`로 실행한다.
+로컬에서 로그인된 세 CLI의 실제 세션 재개를 확인하려면 `cargo gc test --locked real_provider_ -- --ignored --nocapture`를 실행한다. 각 CLI가 임시 문서를 두 번 편집하므로 모델 사용량이 발생한다. 워커 연결 종료와 중복 처리 검사는 `python3 scripts/agent-worker-smoke.py target/debug/prompt-dag`로 실행한다.
 
 CI는 PR마다 같은 명령과 `cargo fmt --check`, `cargo clippy -D warnings`, 스모크 테스트를 돌린다.
