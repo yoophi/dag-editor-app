@@ -1,4 +1,6 @@
-use crate::domain::{Block, Branch, Dag, Edge, Kind, Node, Shape, Side, Status, Workspace};
+use crate::domain::{
+    Block, Branch, Dag, Edge, Kind, Node, Shape, Side, Status, TextStyle, Workspace,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
@@ -44,7 +46,20 @@ enum KindData {
     Subdag,
     Context,
     Note,
+    Text,
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "TextStyle", rename_all = "lowercase")]
+enum TextStyleData {
+    Title,
+    Body,
+    Caution,
+}
+
+// serde's `remote` cannot reach inside Option, so the optional style goes through this wrapper.
+#[derive(Deserialize, Serialize)]
+struct TextStyleValue(#[serde(with = "TextStyleData")] TextStyle);
 
 fn current() -> u8 {
     2
@@ -82,6 +97,8 @@ struct NodeData {
     dag: Option<DocumentData>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     each: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    style: Option<TextStyleValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     color: Option<String>,
     #[serde(
@@ -188,6 +205,7 @@ impl From<DocumentData> for Dag {
                     y: node.y,
                     dag: node.dag.map(Dag::from),
                     each: node.each,
+                    style: node.style.map(|style| style.0),
                     color: node.color,
                     then_down: node.then_down,
                     status: if node.done { Status::Done } else { node.status },
@@ -245,6 +263,7 @@ impl From<&Dag> for DocumentData {
                     y: node.y,
                     dag: node.dag.as_ref().map(DocumentData::from),
                     each: node.each.clone(),
+                    style: node.style.map(TextStyleValue),
                     color: node.color.clone(),
                     then_down: node.then_down,
                     status: node.status,

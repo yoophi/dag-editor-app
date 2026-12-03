@@ -88,7 +88,8 @@ fn tools() -> Value {
                             "required": ["id", "title", "x", "y"],
                             "properties": {
                                 "id": { "type": "string", "description": "Unique within the DAG." },
-                                "kind": { "enum": ["task", "condition", "subdag", "context", "note"], "description": "Defaults to task. A note is a remark for the user on the canvas only: it takes no lines and never reaches the prompt." },
+                                "kind": { "enum": ["task", "condition", "subdag", "context", "note", "text"], "description": "Defaults to task. A note is a remark for the user on the canvas only, and text is display text (with `style`): neither takes lines or reaches the prompt." },
+                                "style": { "enum": ["title", "body", "caution"], "description": "text only, and required there: a heading, plain body text, or a highlighted warning." },
                                 "dag": { "type": "object", "description": "subdag only: the nested DAG, an object with its own `nodes` and `edges` in this same shape. Inner positions are relative to this node." },
                                 "each": { "type": "string", "description": "subdag only: what it repeats over, e.g. \"each open GitHub issue\" or, after a step that fetches them, \"each fetched issue\". The inner steps then run once for every item." },
                                 "title": { "type": "string", "description": "Short name of the step, at most 160 characters." },
@@ -147,7 +148,8 @@ fn tools() -> Value {
                     "id": { "type": "string", "description": "Optional; the next free `T-n` is given when omitted, and returned." },
                     "title": { "type": "string" },
                     "prompt": { "type": "string" },
-                    "kind": { "enum": ["task", "condition", "context", "note"], "description": "Defaults to task." },
+                    "kind": { "enum": ["task", "condition", "context", "note", "text"], "description": "Defaults to task." },
+                    "style": { "enum": ["title", "body", "caution"], "description": "text only, and required there: a heading, plain body text, or a highlighted warning." },
                     "after": { "type": "string", "description": "Id of the node this one follows; a line is drawn from it." },
                     "branch": { "enum": ["then", "else"], "description": "Needed when `after` is a condition." },
                     "x": { "type": "number" },
@@ -165,7 +167,8 @@ fn tools() -> Value {
                     "id": { "type": "string" },
                     "title": { "type": "string" },
                     "prompt": { "type": "string" },
-                    "kind": { "enum": ["task", "condition", "context", "note"] },
+                    "kind": { "enum": ["task", "condition", "context", "note", "text"] },
+                    "style": { "enum": ["title", "body", "caution", null], "description": "text only; send null when turning a text node into another kind." },
                     "color": { "type": "string", "description": "#rrggbb" },
                     "status": { "enum": ["todo", "doing", "done"], "description": "How far the step is. Set `doing` when you start a step and `done` when you finish it: the user watches the canvas to follow your progress. `doing` shows a blue edge, `done` a tick; a done step is skipped in the prompt." }
                 }

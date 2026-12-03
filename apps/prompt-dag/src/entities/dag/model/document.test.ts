@@ -354,3 +354,20 @@ test("a sub DAG with each repeats its steps for every item, after the step that 
   expect(prompt).toContain("반복은 대상의 항목마다");
   expect(toDag(fromDag(dag).nodes, fromDag(dag).edges).nodes[1].each).toBe("가져온 이슈");
 });
+
+test("text nodes are display only: left out of the prompt, their style kept on the canvas", () => {
+  const dag: Dag = {
+    version: 2,
+    nodes: [
+      node("heading", "배포 계획", { kind: "text", style: "title" }),
+      node("a", "빌드"),
+      node("warn", "되돌릴 수 없음", { kind: "text", style: "caution" }),
+    ],
+    edges: [],
+  };
+  const prompt = composePrompt(dag);
+  expect(prompt).not.toContain("배포 계획");
+  expect(prompt).not.toContain("되돌릴 수 없음");
+  const back = toDag(fromDag(dag).nodes, fromDag(dag).edges);
+  expect(back.nodes.map((step) => step.style)).toEqual(["title", undefined, "caution"]);
+});

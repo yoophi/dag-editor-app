@@ -1,7 +1,7 @@
 import { Position, type Edge, type Node } from "@xyflow/react";
 
 /** A step, or a background block (`type: "block"`) that only carries a label and a colour. */
-export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; each?: string; thenDown?: boolean; status?: Status }>;
+export type DagNode = Node<{ label: string; prompt: string; color?: string; locked?: boolean; dag?: Dag; each?: string; style?: TextStyle; thenDown?: boolean; status?: Status }>;
 type Point = { x: number; y: number };
 /** `bend` is where the user dragged the line's grip, as an offset from the midpoint between its two ends. */
 /** How a line is drawn; a curve when left out. `step` turns at right angles. */
@@ -14,7 +14,10 @@ export type DagEdge = Edge<EdgeLayout & { maxLoops?: number }, "bend">;
 export type Branch = "then" | "else";
 export const branchLabels: Record<Branch, string> = { then: "참", else: "거짓" };
 
-export type Kind = "task" | "condition" | "subdag" | "context" | "note";
+export type Kind = "task" | "condition" | "subdag" | "context" | "note" | "text";
+/** How a text node is set: a heading, plain body text, or a highlighted warning. */
+export type TextStyle = "title" | "body" | "caution";
+export const textStyles: Record<TextStyle, string> = { title: "제목", body: "본문", caution: "주의사항" };
 /** How far a step is. A step with no status is still to do. */
 export type Status = "doing" | "done";
 export const showsProgress = (kind?: string) => kind === undefined || kind === "task" || kind === "subdag";
@@ -26,8 +29,9 @@ export const statusLabels: Record<Status, string> = { doing: "진행 중", done:
  * `thenDown` turns a condition for a vertical stack: 참 leaves at the bottom and 거짓 on the right.
  * A `context` node is not a step: it holds guidance, for the whole DAG or for the steps its lines point at.
  * A `note` is a remark for whoever looks at the canvas: it has no lines and nothing of it reaches the prompt.
+ * A `text` node is display text set as a heading, body text or a warning (`style`); like a note, it stays off the prompt.
  */
-type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; each?: string; color?: string; thenDown?: boolean; status?: Status };
+type Step = { id: string; kind?: Kind; title: string; prompt: string; x: number; y: number; dag?: Dag; each?: string; style?: TextStyle; color?: string; thenDown?: boolean; status?: Status };
 /**
  * `back` marks a condition branch that returns to an earlier step; it is a loop, so ordering and cycle checks skip it.
  * `maxLoops` caps how often that loop may be taken before the agent must stop and report.
@@ -59,7 +63,8 @@ export function toDag(nodes: DagNode[], edges: DagEdge[]): Dag {
     version: 2,
     blocks: blocks.length > 0 ? blocks : undefined,
     nodes: nodes.filter((node) => node.type !== "block" && !isGhost(node.id)).map((node) => ({
-      id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" || node.type === "note" ? node.type : undefined,
+      id: node.id, kind: node.type === "condition" || node.type === "subdag" || node.type === "context" || node.type === "note" || node.type === "text" ? node.type : undefined,
+      style: node.type === "text" ? node.data.style ?? "body" : undefined,
       dag: node.data.dag, each: node.type === "subdag" ? node.data.each?.trim() || undefined : undefined, color: node.data.color, thenDown: node.data.thenDown || undefined, status: node.data.status, title: node.data.label, prompt: node.data.prompt, x: node.position.x, y: node.position.y,
     })),
     edges: edges.filter((edge) => !isGhost(edge.source) && !isGhost(edge.target)).map(({ source, target, sourceHandle, animated, data }) => ({
@@ -107,7 +112,7 @@ export function fromDag(dag: Dag): { nodes: DagNode[]; edges: DagEdge[] } {
       id: node.id,
       type: node.kind ?? "task",
       position: { x: node.x, y: node.y },
-      data: { label: node.title, prompt: node.prompt, dag: node.dag, each: node.each, color: node.color, thenDown: node.thenDown, status: node.status },
+      data: { label: node.title, prompt: node.prompt, dag: node.dag, each: node.each, style: node.style, color: node.color, thenDown: node.thenDown, status: node.status },
       sourcePosition: Position.Right,
       targetPosition: Position.Left,
       // held by a locked block: clicks fall through to the block, which carries the node along
@@ -154,11 +159,14 @@ function topoSort(dag: Dag) {
 }
 
 /** Drawn width and height of each node kind, for laying nodes out without measuring them. */
-export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64], context: [190, 64], note: [190, 64] } as const;
+export const sizes = { task: [150, 40], condition: [190, 104], subdag: [220, 64], context: [190, 64], note: [190, 64], text: [240, 40] } as const;
 
-/** A DAG as the prompt sees it: notes are for people only, so they and any line touching them are dropped, sub DAGs too. */
+/** Whether a node is only for people looking at the canvas: a note or display text, never part of the plan. */
+const forPeople = (node: Step) => node.kind === "note" || node.kind === "text";
+
+/** A DAG as the prompt sees it: notes and text are for people only, so they and any line touching them are dropped, sub DAGs too. */
 function withoutNotes(dag: Dag): Dag {
-  const notes = new Set(dag.nodes.filter((node) => node.kind === "note").map((node) => node.id));
+  const notes = new Set(dag.nodes.filter(forPeople).map((node) => node.id));
   return {
     ...dag,
     nodes: dag.nodes.filter((node) => !notes.has(node.id)).map((node) => node.dag ? { ...node, dag: withoutNotes(node.dag) } : node),
@@ -406,7 +414,7 @@ function contexts(dag: Dag): Step[] {
 
 /** One line that tells what a sub DAG holds, for its box on the canvas. */
 export function summarize(dag: Dag) {
-  const titles = topoSort(dag).filter((node) => node.kind !== "context" && node.kind !== "note").map((node) => node.title);
+  const titles = topoSort(dag).filter((node) => node.kind !== "context" && !forPeople(node)).map((node) => node.title);
   return `${titles.length}단계: ${titles.join(" → ")}`;
 }
 
@@ -459,7 +467,7 @@ export function collapse(dag: Dag, ids: Set<string>, id: string): Dag | string {
 /** The steps a DAG starts with and the steps it finishes on: where lines from outside a sub DAG arrive and leave. */
 export function ends(dag: Dag) {
   // context nodes and their lines are guidance, not part of the flow
-  const flow = dag.nodes.filter((node) => node.kind !== "context" && node.kind !== "note");
+  const flow = dag.nodes.filter((node) => node.kind !== "context" && !forPeople(node));
   const forward = dag.edges.filter((edge) => !edge.back && flow.some((node) => node.id === edge.source));
   // a step with no lines at all (just added, say) is not yet part of the flow, unless every step is like that
   const joined = flow.filter((node) => forward.some((edge) => edge.source === node.id || edge.target === node.id));

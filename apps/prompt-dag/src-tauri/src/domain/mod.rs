@@ -64,6 +64,16 @@ pub enum Kind {
     Context,
     /// A remark for whoever looks at the canvas: no lines, and nothing of it reaches the prompt.
     Note,
+    /// Display text on the canvas (a heading, a paragraph, a warning): like a note, no lines and no prompt.
+    Text,
+}
+
+/// How a text node is set: a heading, plain body text, or a highlighted warning.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextStyle {
+    Title,
+    Body,
+    Caution,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,6 +104,8 @@ pub struct Node {
     pub dag: Option<Dag>,
     /// What a sub DAG repeats over ("each open issue"): its steps run once for every item.
     pub each: Option<String>,
+    /// How a text node is set.
+    pub style: Option<TextStyle>,
     /// The node's own background, `#rrggbb`.
     pub color: Option<String>,
     /// A condition turned for a vertical stack: then leaves at the bottom, else on the right.
@@ -235,8 +247,11 @@ impl Dag {
             if node.kind == Kind::Condition {
                 conditions.insert(id);
             }
-            if node.kind == Kind::Note {
+            if matches!(node.kind, Kind::Note | Kind::Text) {
                 notes.insert(id);
+            }
+            if node.style.is_some() != (node.kind == Kind::Text) {
+                return Err("A text node, and only that, has a style: title, body or caution.");
             }
             if node
                 .color
@@ -276,7 +291,7 @@ impl Dag {
                 return Err("The document contains a dangling or duplicate edge.");
             }
             if notes.contains(source) || notes.contains(target) {
-                return Err("A note stands alone: no line may start or end at it.");
+                return Err("A note or text stands alone: no line may start or end at it.");
             }
             if edge.branch.is_some() != conditions.contains(source) {
                 return Err("Only edges leaving a condition carry a branch, and they must.");

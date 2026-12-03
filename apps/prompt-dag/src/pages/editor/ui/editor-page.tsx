@@ -10,9 +10,9 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, Type, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, TextNode, textStyles, type TextStyle, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import { AgentPanel } from "./agent-panel";
 import "./editor-page.css";
@@ -23,7 +23,7 @@ const deleteKeys = ["Backspace", "Delete"];
 const panButtons = [1];
 // leaves room for the toolbar that floats over the top of the canvas
 const fitOptions = { padding: 0.25 };
-const nodeTypes = { task: TaskNode, condition: ConditionNode, block: BlockNode, subdag: SubdagNode, context: ContextNode, note: NoteNode };
+const nodeTypes = { task: TaskNode, condition: ConditionNode, block: BlockNode, subdag: SubdagNode, context: ContextNode, note: NoteNode, text: TextNode };
 const edgeTypes = { bend: BendEdge };
 const alignButtons = [
   ["left", "왼쪽 맞춤", AlignStartVertical],
@@ -38,6 +38,7 @@ const nodeKinds = [
   ["condition", "조건", GitFork],
   ["context", "컨텍스트 (가이드 텍스트)", StickyNote],
   ["note", "노트 (화면 메모, 프롬프트 제외)", MessageSquareText],
+  ["text", "텍스트 (제목·본문·주의사항, 프롬프트 제외)", Type],
 ] as const;
 const nodeStates = [
   [undefined, "할 일", Circle],
@@ -166,6 +167,7 @@ export function EditorPage() {
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("condition")}><GitFork size={16} /> 조건 추가</Button>
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("context")}><StickyNote size={16} /> 컨텍스트 추가</Button>
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("note")}><MessageSquareText size={16} /> 노트 추가</Button>
+          <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("text")} title="제목·본문·주의사항 같은 화면 표시용 텍스트"><Type size={16} /> 텍스트 추가</Button>
           <Button variant="outline" type="button" disabled={!editor.canAddNode} onClick={() => editor.addNode("loop")} title="항목마다 안쪽 작업을 반복하는 묶음"><Repeat size={16} /> 반복 추가</Button>
           <Button variant="outline" type="button" disabled={editor.locked} onClick={editor.removeSelected} title="선택 항목 삭제 (Delete)"><Trash2 size={16} /> 삭제</Button>
         </div>
@@ -221,7 +223,7 @@ export function EditorPage() {
               event.preventDefault();
               if (editor.locked && !showsProgress(node.type)) return;
               // blocks, sub DAGs and ghosts have no type to switch
-              if (node.type === "task" || node.type === "condition" || node.type === "context" || node.type === "note" || node.type === "subdag") {
+              if (node.type === "task" || node.type === "condition" || node.type === "context" || node.type === "note" || node.type === "text" || node.type === "subdag") {
                 setMenu({ node: node.id, x: event.clientX, y: event.clientY });
               }
             }}
@@ -389,7 +391,7 @@ export function EditorPage() {
           <AgentPanel key={`${editor.dag.documentId}:${editor.documentGeneration}`} editor={editor} visible={tab === "agent"} />
           {tab === "inspector" && (
           <section role="tabpanel" aria-label="선택한 작업">
-            <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트", note: "선택한 노트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>
+            <h2>{{ block: "선택한 배경", subdag: "선택한 서브 DAG", condition: "선택한 조건", context: "선택한 컨텍스트", note: "선택한 노트", text: "선택한 텍스트" }[editor.selected?.type ?? ""] ?? "선택한 작업"}</h2>
             {failure && <p className="run-failure-reason" role="status"><strong>실패 사유</strong>{failure}</p>}
             {branch && <p role="status">선택한 분기 · {branchLabels[branch.branch]}{branch.iteration != null && ` · ${branch.iteration}회차`}</p>}
             {editor.selected?.type === "block" ? (
@@ -447,9 +449,21 @@ export function EditorPage() {
                     <select
                       disabled={editor.locked}
                       value={editor.selected.type ?? "task"}
-                      onChange={(event) => editor.setKind(event.target.value as "task" | "condition" | "context" | "note")}
+                      onChange={(event) => editor.setKind(event.target.value as "task" | "condition" | "context" | "note" | "text")}
                     >
                       {nodeKinds.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+                    </select>
+                  </label>
+                )}
+                {editor.selected.type === "text" && (
+                  <label>
+                    스타일
+                    <select
+                      disabled={editor.locked}
+                      value={editor.selected.data.style ?? "body"}
+                      onChange={(event) => editor.updateSelected({ style: event.target.value as TextStyle })}
+                    >
+                      {Object.entries(textStyles).map(([style, label]) => <option key={style} value={style}>{label}</option>)}
                     </select>
                   </label>
                 )}
@@ -517,7 +531,7 @@ export function EditorPage() {
                   />
                 </label>
                 <label>
-                  {{ condition: "판단 기준", subdag: "설명", context: "가이드 텍스트", note: "메모 (프롬프트에 들어가지 않음)" }[editor.selected.type ?? ""] ?? "프롬프트"}
+                  {{ condition: "판단 기준", subdag: "설명", context: "가이드 텍스트", note: "메모 (프롬프트에 들어가지 않음)", text: "본문 (프롬프트에 들어가지 않음)" }[editor.selected.type ?? ""] ?? "프롬프트"}
                   <textarea
                     readOnly={editor.locked}
                     value={editor.selected.data.prompt}

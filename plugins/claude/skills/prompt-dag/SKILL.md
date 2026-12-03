@@ -30,7 +30,7 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 | 하려는 일 | 도구 |
 |---|---|
 | 작업 하나 추가 | `add_node` (`after`에 앞 작업의 id를 주면 선까지 이어진다) |
-| 제목·프롬프트·색 수정 | `update_node` (준 필드만 바뀐다) |
+| 제목·프롬프트·색·텍스트 스타일 수정 | `update_node` (준 필드만 바뀐다) |
 | 의존 관계 추가 | `connect` |
 | 기존 선의 곡률·직각 경유점·양 끝의 접속 면 조정 | `update_edge` |
 | 노드나 선 삭제 | `remove` |
@@ -46,6 +46,7 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 | `condition` | 결과에 따라 갈라질 때. `title`은 예/아니오로 답할 질문, `prompt`는 판단 기준 | 단계 + "참이면 N번, 거짓이면 M번" |
 | `context` | 단계가 아닌 지침(규칙, 배경). 선으로 가리킨 단계에 적용되고, 선이 없으면 전체에 적용 | 맨 위 가이드 + 가리킨 단계의 "참고 컨텍스트" |
 | `note` | 사람이 캔버스에서 볼 메모(범례, 설명). 선을 잇지 못한다 | 나오지 않음 |
+| `text` | 캔버스에 쓰는 표시용 글. `style`을 꼭 준다: `title`(큰 제목), `body`(본문), `caution`(주의 상자). `title`에 한 줄, 필요하면 `prompt`에 이어지는 글. 선을 잇지 못한다 | 나오지 않음 |
 | `subdag` + `each` | 항목마다 같은 작업을 반복할 때. `each`에 반복 대상(예: "열린 이슈", 앞 단계 뒤라면 "가져온 이슈")을 쓰고 `dag`에 안쪽 작업·조건·컨텍스트를 넣는다. 캔버스에서는 배경색 그룹 안에 펼쳐 보인다 | 한 단계 + "각각에 대해 반복" + 안쪽 단계(3.1, 3.2) |
 | `subdag` | 여러 작업을 한 상자로 묶을 때. `dag`에 안쪽 노드와 선을 넣는다 | 한 단계 + 안쪽 단계(3.1, 3.2) |
 
@@ -53,6 +54,7 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 - 조건 노드에는 진행 상태를 표시하지 않는다. 실행 보기에서 조건을 평가하면 `report_run`의 `branch`에 결과를 보낸다.
 - 작업과 서브 DAG의 진행은 `update_node`의 `status`로 알린다: 시작할 때 `doing`, 끝냈을 때 `done`. 사용자는 캔버스에서 파란 테두리(진행 중)와 체크(완료)로 진행을 따라간다. 계획을 실행하는 중이라면 단계마다 빠뜨리지 않고 바꾼다. 프롬프트에서 완료한 작업은 "건너뛴다", 진행 중이던 작업은 "이어서 끝낸다"로 나온다. 제목에 "(완료)"를 붙이거나 색으로 흉내 내지 않는다.
 - `title`은 짧게(160자 이하), `prompt`에는 그 단계에서 할 일과 완료 조건을 사용자의 언어로 쓴다.
+- 캔버스 안에 보이는 큰 제목이나 설명, 주의사항이 필요하면 `text` 노드를 쓴다. 에이전트가 지켜야 할 규칙은 프롬프트에 들어가야 하므로 `text`가 아니라 `context`에 쓴다.
 - 작업을 잘게 쪼개되, 한 노드는 한 번에 끝낼 수 있는 일이어야 한다.
 - 반복 작업은 loop로 그린다. 여러 항목에 같은 작업을 하면(이슈마다, 파일마다) 항목 수만큼 노드를 복제하지 말고 foreach loop, 곧 `each`에 대상을 쓴 `subdag` 하나에 그 작업을 넣는다. 대상을 앞 단계에서 가져온다면 그 단계 뒤에 잇고 `each`에 "가져온 이슈"처럼 쓴다. "조건을 만족할 때까지 다시" 같은 재시도는 loop가 아니라 아래의 되돌아가는 조건 분기(`back`)로 그린다.
 
@@ -87,7 +89,7 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 ## 읽어 온 값은 그대로 돌려준다
 
-`get_dag`가 준 `sourceSide`, `targetSide`, `bend`, `shape`, `thenDown`, `locked`, `blocks`는 사용자가 화면에서 정한 모양이다. `set_dag`로 다시 보낼 때 빼거나 바꾸지 않는다.
+`get_dag`가 준 `style`, `sourceSide`, `targetSide`, `bend`, `shape`, `thenDown`, `locked`, `blocks`는 사용자가 화면에서 정한 모양이다. `set_dag`로 다시 보낼 때 빼거나 바꾸지 않는다.
 
 ## 지킬 것
 
