@@ -102,3 +102,18 @@ export function stepRoute(source: Point, target: Point, down: boolean, via?: Poi
   };
   return [{ x: source.x, y: corner.y }, corner, { x: corner.x, y: target.y }];
 }
+
+const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/**
+ * How far an arrow key moves the selection whose top-left corner is `anchor`: 1px, or with Shift to the next
+ * multiple of 10 in that direction. The whole selection moves by the same amount, so its spacing is kept.
+ * Null for any other key.
+ */
+export function nudge(key: string, shift: boolean, anchor: Point): Point | null {
+  const direction = arrows[key];
+  if (!direction) return null;
+  const step = (value: number, sign: number) =>
+    !shift || sign === 0 ? sign : sign > 0 ? Math.floor(value / 10) * 10 + 10 - value : Math.ceil(value / 10) * 10 - 10 - value;
+  return { x: step(anchor.x, direction[0]), y: step(anchor.y, direction[1]) };
+}

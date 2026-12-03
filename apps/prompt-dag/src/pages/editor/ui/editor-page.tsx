@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, Fullscreen, ListTree, Lock, MessageSquareText, Type, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, TextNode, textStyles, type TextStyle, HoveredNode, onZoomMode, type ZoomMode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, TextNode, nudge, textStyles, type TextStyle, HoveredNode, onZoomMode, type ZoomMode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import { AgentPanel } from "./agent-panel";
 import "./editor-page.css";
@@ -141,6 +141,28 @@ export function EditorPage() {
   useEffect(() => {
     window.addEventListener("keydown", onKeyboard);
     return () => window.removeEventListener("keydown", onKeyboard);
+  });
+
+  // arrow keys move the selected nodes: 1px, or with Shift to the next multiple of 10
+  function onArrow(event: KeyboardEvent) {
+    if (event.isComposing || editor.locked || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [role=menu]")) return;
+    const moving = editor.nodes.filter((node) => node.selected && node.draggable !== false);
+    if (moving.length === 0) return;
+    const anchor = { x: Math.min(...moving.map((node) => node.position.x)), y: Math.min(...moving.map((node) => node.position.y)) };
+    const by = nudge(event.key, event.shiftKey, anchor);
+    if (!by) return;
+    // caught before React Flow, whose own arrow handling on a focused node would move it a second time
+    event.preventDefault();
+    event.stopPropagation();
+    editor.onNodesChange(moving.map((node) => ({
+      type: "position", id: node.id, position: { x: node.position.x + by.x, y: node.position.y + by.y },
+    })));
+  }
+
+  useEffect(() => {
+    window.addEventListener("keydown", onArrow, true);
+    return () => window.removeEventListener("keydown", onArrow, true);
   });
 
   // errors show as a toast that goes away on its own

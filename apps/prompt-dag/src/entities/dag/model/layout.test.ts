@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { DagNode } from "./document";
-import { alignNodes, distributeNodes, snapToGuides, stepRoute } from "./layout";
+import { alignNodes, distributeNodes, nudge, snapToGuides, stepRoute } from "./layout";
 
 const node = (id: string, x: number, y: number, selected: boolean): DagNode => ({
   id, position: { x, y }, data: { label: id, prompt: "" }, selected, measured: { width: 100, height: 40 },
@@ -89,4 +89,14 @@ test("stepRoute never runs through the node it leaves or the node it enters", ()
   expect(stepRoute(source, { x: 0, y: 300 }, false, { x: 9, y: 500 })).toEqual([
     { x: 420, y: 300 }, { x: 420, y: 500 }, { x: -20, y: 500 }, { x: -20, y: 300 },
   ]);
+});
+
+test("an arrow key nudges by 1px, and with Shift to the next multiple of 10", () => {
+  expect(nudge("ArrowRight", false, { x: 13, y: 7 })).toEqual({ x: 1, y: 0 });
+  expect(nudge("ArrowUp", false, { x: 13, y: 7 })).toEqual({ x: 0, y: -1 });
+  expect(nudge("ArrowRight", true, { x: 13, y: 7 })).toEqual({ x: 7, y: 0 });
+  expect(nudge("ArrowLeft", true, { x: 13, y: 7 })).toEqual({ x: -3, y: 0 });
+  expect(nudge("ArrowDown", true, { x: 0, y: 20 })).toEqual({ x: 0, y: 10 });
+  expect(nudge("ArrowUp", true, { x: 0, y: -20 })).toEqual({ x: 0, y: -10 });
+  expect(nudge("Enter", false, { x: 0, y: 0 })).toBeNull();
 });
