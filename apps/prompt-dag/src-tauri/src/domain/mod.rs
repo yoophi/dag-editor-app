@@ -30,6 +30,8 @@ pub struct Workspace {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dag {
+    /// The name the user sees on the window and at the top of the editor.
+    pub title: Option<String>,
     pub document_id: Option<String>,
     pub workspace: Option<Workspace>,
     pub version: u8,
@@ -164,6 +166,7 @@ impl Dag {
             nodes: Vec::new(),
             edges: Vec::new(),
             blocks: Vec::new(),
+            title: None,
             serial: None,
         }
     }
@@ -239,6 +242,11 @@ impl Dag {
             }
         }
 
+        if self.title.as_deref().is_some_and(|title| {
+            title.trim().is_empty() || title.chars().count() > MAX_TITLE_LENGTH
+        }) {
+            return Err("A document title holds 1 to 160 characters.");
+        }
         let mut indegree = HashMap::<&str, usize>::new();
         let mut conditions = HashSet::new();
         let mut notes = HashSet::new();

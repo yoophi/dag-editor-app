@@ -161,6 +161,7 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 | `focus_window` | `window`로 지정한 창을 맨 앞으로 가져오고 포커스를 준다 |
 | `close_all_windows` | 열린 창을 모두 닫는다. 저장하지 않은 창은 사용자에게 먼저 묻고, 거절하면 남는다. macOS에서는 앱이 계속 실행된다 |
 | `get_instructions` | 이 도구들을 쓰는 지침 전문 |
+| `set_title` | 문서 이름을 바꾼다. 창 제목과 편집기 위쪽에 보인다 |
 | `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다. `format`으로 `markdown`(기본), `xml`, `checklist`를 고른다 |
 | `set_run_mode` | `active`로 현재 창의 실행 보기를 시작하거나 끝낸다 |
 | `report_run` | 실행 중인 창에서 `node`와 실패 사유(`reason`) 또는 선택한 분기(`branch`, 반복 선이면 `iteration`)를 보고한다. `get_dag`의 `runState`에서 읽을 수 있다 |
@@ -204,7 +205,7 @@ edges:
 ```
 
 - 좌표 키는 `"y"`처럼 따옴표를 쳐서 저장한다. YAML 1.1 명세가 따옴표 없는 `y`를 불리언으로 정의하기 때문이다(PyYAML은 그렇게 읽지 않지만 명세를 그대로 따르는 도구는 그럴 수 있다). 따옴표 없이 쓴 파일도 이 앱은 그대로 연다.
-- 노드의 `kind`는 `task`(기본), `condition`, `subdag`(중첩 `dag`를 가진다), `context`, `note`(화면 메모, 선이 없고 프롬프트에 들어가지 않는다), `text`(`style`이 `title`·`body`·`caution`인 표시용 글, 역시 프롬프트에 들어가지 않는다)다. `subdag`에 `each`(반복 대상)를 주면 안쪽 작업을 항목마다 반복하는 반복 묶음이 된다.
+- 노드의 `kind`는 `task`(기본), `condition`, `subdag`(중첩 `dag`를 가진다), `context`, `note`(화면 메모, 선이 없고 프롬프트에 들어가지 않는다), `text`(`style`이 `title`·`body`·`caution`인 표시용 글, 역시 프롬프트에 들어가지 않는다)다. 문서 최상위 `title`은 문서 이름이다. `subdag`에 `each`(반복 대상)를 주면 안쪽 작업을 항목마다 반복하는 반복 묶음이 된다.
 - 조건에서 나가는 선에는 `branch`(`then` 또는 `else`)가 있어야 한다. `back: true`는 앞 단계로 돌아가는 반복 분기이고, 그 밖의 순환은 거부된다. `maxLoops`로 반복 횟수 상한(1~100)을 둘 수 있고, 프롬프트에 '최대 N회'로 적힌다.
 - 버전 1 파일(분기 값이 `yes`/`no`)도 그대로 열리고, 저장하면 버전 2가 된다.
 - `shape`(`curve`, `straight`, `step`), `bend`, 노드의 `color`, 배경 `blocks`는 모양만 정하고 순서에는 영향이 없다.

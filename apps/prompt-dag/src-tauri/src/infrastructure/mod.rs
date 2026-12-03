@@ -439,11 +439,14 @@ mod tests {
     fn a_text_node_needs_a_style_and_takes_no_lines() {
         let text = r#"{"id":"h","kind":"text","style":"caution","title":"주의","prompt":"되돌릴 수 없다","x":0,"y":0}"#;
         let titled = parse(&format!(
-            r#"{{"version":2,"nodes":[{text},{{"id":"a","title":"A","x":0,"y":0}}],"edges":[]}}"#
+            r#"{{"version":2,"title":"배포 계획","nodes":[{text},{{"id":"a","title":"A","x":0,"y":0}}],"edges":[]}}"#
         ));
         assert!(titled.validate().is_ok());
         let saved = serde_json::to_string(&DocumentData::from(&titled)).unwrap();
-        assert!(saved.contains(r#""style":"caution""#), "{saved}");
+        assert!(
+            saved.contains(r#""title":"배포 계획""#) && saved.contains(r#""style":"caution""#),
+            "{saved}"
+        );
         for nodes in [
             r#"{"id":"h","kind":"text","title":"T","x":0,"y":0}"#,
             r#"{"id":"h","style":"title","title":"T","x":0,"y":0}"#,
@@ -459,6 +462,9 @@ mod tests {
             r#"{{"version":2,"nodes":[{text},{{"id":"a","title":"A","x":0,"y":0}}],"edges":[{{"source":"h","target":"a"}}]}}"#
         ));
         assert!(joined.validate().is_err());
+        assert!(parse(r#"{"version":2,"title":" ","nodes":[],"edges":[]}"#)
+            .validate()
+            .is_err());
     }
 
     #[test]

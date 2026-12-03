@@ -43,7 +43,7 @@ type Block = { id: string; title: string; color: string; x: number; y: number; w
 /** `serial` is the highest number ever given out in a `T-n` id, so a deleted step's id is never handed to another. */
 export type AgentKind = "claude" | "codex" | "pi";
 export type Workspace = { directory?: string; agent?: AgentKind; sessionId?: string };
-export type Dag = { documentId?: string; workspace?: Workspace; version: 2; nodes: Step[]; edges: Link[]; blocks?: Block[]; serial?: number };
+export type Dag = { title?: string; documentId?: string; workspace?: Workspace; version: 2; nodes: Step[]; edges: Link[]; blocks?: Block[]; serial?: number };
 
 export const maxNodes = 1_000;
 export const maxTitleLength = 160;
