@@ -162,6 +162,7 @@ claude mcp add --transport http prompt-dag http://127.0.0.1:7438/mcp
 | `close_all_windows` | 열린 창을 모두 닫는다. 저장하지 않은 창은 사용자에게 먼저 묻고, 거절하면 남는다. macOS에서는 앱이 계속 실행된다 |
 | `get_instructions` | 이 도구들을 쓰는 지침 전문 |
 | `set_title` | 문서 이름을 바꾼다. 창 제목과 편집기 위쪽에 보인다 |
+| `set_workspace` | 에이전트가 만든 문서에 자기 작업 디렉터리·에이전트 종류·세션 ID를 채운다. 확인된 폴더로 취급해 에이전트 탭에서 바로 보낼 수 있다. 사용자가 정한 다른 폴더는 바꾸지 못한다 |
 | `get_dag` | 사용자가 지금 보는 DAG와 앱이 합성한 실행 프롬프트를 읽는다. `format`으로 `markdown`(기본), `xml`, `checklist`를 고른다 |
 | `set_run_mode` | `active`로 현재 창의 실행 보기를 시작하거나 끝낸다 |
 | `report_run` | 실행 중인 창에서 `node`와 실패 사유(`reason`) 또는 선택한 분기(`branch`, 반복 선이면 `iteration`)를 보고한다. `get_dag`의 `runState`에서 읽을 수 있다 |

@@ -15,6 +15,11 @@ description: Read and edit the work plan the user is drawing in the PromptDAG de
 
 - 사용자의 기존 계획을 편집할 때는 `list_windows`에서 ID, 제목, 경로, 노드 수를 보고 지정한 창을 찾는다. 여러 창 중 어느 것인지 구별하기 어려우면 사용자에게 확인한다.
 - 새 계획을 독립적으로 작업할 때는 `open_window`로 내 창을 열고 반환된 `id`를 사용한다.
+- 내 창을 열었으면 곧바로 `set_workspace`로 내 작업 정보를 넘긴다. 그래야 사용자가 그 창의 에이전트 탭에서 나에게 바로 후속 요청을 보낼 수 있다.
+  - `directory`: 내가 실행 중인 작업 디렉터리의 절대 경로(프로젝트 루트)
+  - `agent`: 나의 종류. Claude Code면 `claude`, Codex면 `codex`, pi면 `pi`
+  - `sessionId`: 지금 대화의 세션 UUID. Claude Code에서는 `${CLAUDE_SESSION_ID}`다. 모르면 빼고, 그러면 첫 요청이 새 세션으로 시작된다.
+  - 사용자가 이미 다른 폴더를 정한 문서에는 거부된다. 그 설정은 사용자만 바꾼다.
 - 특정 창을 앞에 보여 줄 때는 `focus_window`, 한 창을 닫을 때는 `close_window`에 대상 `window`와 알고 있는 `documentId`를 보낸다. `blocked`이면 반환된 이유를 확인한다. 미저장 변경이나 입력을 저장하거나, 사용자가 폐기 여부를 직접 선택하려면 같은 대상에 `confirm: true`를 보낸다. 진행 중인 에이전트 요청은 완료나 취소를 기다린다.
 - `closing`은 닫기 시작, `confirmation_requested`는 사용자 선택 대기다. `list_windows`에서 대상 창이 사라졌을 때 닫힘으로 보고한다. 모든 창을 닫아 달라는 요청에만 `close_all_windows`를 쓴다.
 - 이후 `get_instructions`, `get_dag`, `set_dag`와 부분 수정 도구를 부를 때마다 같은 ID를 인자에 넣는다(예: `{"window":"w-2"}`). 창이 하나일 때만 생략할 수 있다.
