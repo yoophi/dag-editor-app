@@ -66,6 +66,10 @@ assert after["dag"] == failure["dag"]
 print("Verified isolated run reports and structure locking")
 
 call("focus_window", second)
+call("fit_view", second)
+call("fit_view", {"window": "w-999"}, expect_error=True)
+call("set_zoom_mode", {**second, "mode": "fit_view"})
+call("set_zoom_mode", {**second, "mode": "zoomed"}, expect_error=True)
 call("set_title", {**second, "title": "smoke plan"})
 call("set_workspace", {**second, "directory": os.getcwd(), "agent": "claude"})
 assert json.loads(call("get_dag", second))["dag"]["workspace"] == {"directory": os.getcwd(), "agent": "claude"}

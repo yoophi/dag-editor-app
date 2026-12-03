@@ -169,6 +169,9 @@ impl WindowShell for Headless {
     fn focus(&self, _: &str) -> Result<(), String> {
         Ok(())
     }
+    fn zoom_mode(&self, _: &str, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 // Run explicitly with a signed-in local CLI. Each test owns its MCP listener and temp workspace.
