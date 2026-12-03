@@ -10,9 +10,9 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   AlignHorizontalSpaceAround, AlignVerticalSpaceAround,
 } from "lucide-react";
-import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, ListTree, Lock, MessageSquareText, Type, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, TextNode, textStyles, type TextStyle, HoveredNode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
+import { ArrowLeft, Circle, CircleCheck, CirclePlay, Copy, CornerDownRight, Eye, EyeOff, FolderOpen, Fullscreen, ListTree, Lock, MessageSquareText, Type, Repeat, LockOpen, GitFork, Minus, Package, PackageOpen, Redo2, Spline, Square, SquareDashed, StickyNote, Undo2, Unlink, Plus, Save, Trash2, Workflow, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { showsProgress, CanvasRun, reportFor, branchLabels, BendEdge, BlockNode, ConditionNode, ContextNode, NoteNode, TextNode, textStyles, type TextStyle, HoveredNode, onZoomMode, type ZoomMode, hoverRelations, SubdagNode, TaskNode, SubdagsExpanded, promptFormats, type PromptFormat, type Status, maxPromptLength, maxTitleLength } from "../../../entities/dag";
 import { useEditor } from "../../../features/edit-dag";
 import { AgentPanel } from "./agent-panel";
 import "./editor-page.css";
@@ -64,24 +64,38 @@ export function EditorPage() {
     const current = getCurrentWindow();
     void current.setTitle(`${documentTitle ?? "PromptDAG"} · ${current.label}`);
   }, [documentTitle]);
+  const fitFrame = useRef(0);
+  const fitDrawn = useCallback(() => {
+    cancelAnimationFrame(fitFrame.current);
+    // Allow pending node measurements and edge paths to settle after the agent's layout edit.
+    fitFrame.current = requestAnimationFrame(() => { fitFrame.current = requestAnimationFrame(() => {
+      const drawn = canvas.current?.querySelectorAll(".react-flow__node, .react-flow__edge-path");
+      if (!drawn?.length) return;
+      const boxes = Array.from(drawn).filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => el.getBoundingClientRect());
+      if (!boxes.length) return;
+      const start = screenToFlowPosition({ x: Math.min(...boxes.map(b => b.left)), y: Math.min(...boxes.map(b => b.top)) });
+      const end = screenToFlowPosition({ x: Math.max(...boxes.map(b => b.right)), y: Math.max(...boxes.map(b => b.bottom)) });
+      void fitBounds({ ...start, width: Math.max(1, end.x - start.x), height: Math.max(1, end.y - start.y) }, { padding: 0.08 });
+    }); });
+  }, [fitBounds, screenToFlowPosition]);
+  // fit_view keeps every node in view while the canvas is resized; panning or zooming by hand frees the view again
+  const [zoomMode, setZoomMode] = useState<ZoomMode>("free");
   useEffect(() => {
     if (!isTauri()) return;
-    let frame = 0;
-    // Allow pending node measurements and edge paths to settle after the agent's layout edit.
-    const stop = getCurrentWebviewWindow().listen("fit-view", () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => {
-        const drawn = canvas.current?.querySelectorAll(".react-flow__node, .react-flow__edge-path");
-        if (!drawn?.length) return;
-        const boxes = Array.from(drawn).filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => el.getBoundingClientRect());
-        if (!boxes.length) return;
-        const start = screenToFlowPosition({ x: Math.min(...boxes.map(b => b.left)), y: Math.min(...boxes.map(b => b.top)) });
-        const end = screenToFlowPosition({ x: Math.max(...boxes.map(b => b.right)), y: Math.max(...boxes.map(b => b.bottom)) });
-        void fitBounds({ ...start, width: Math.max(1, end.x - start.x), height: Math.max(1, end.y - start.y) }, { padding: 0.08 });
-      }); });
-    });
-    return () => { cancelAnimationFrame(frame); void stop.then(unlisten => unlisten()); };
-  }, [fitBounds, screenToFlowPosition]);
+    let disposed = false;
+    const stops: (() => void)[] = [];
+    const keep = (stop: () => void) => { if (disposed) stop(); else stops.push(stop); };
+    void getCurrentWebviewWindow().listen("fit-view", fitDrawn).then(keep);
+    void onZoomMode(setZoomMode).then(keep);
+    return () => { disposed = true; cancelAnimationFrame(fitFrame.current); stops.forEach((stop) => stop()); };
+  }, [fitDrawn]);
+  useEffect(() => {
+    if (zoomMode !== "fit_view" || !canvas.current) return;
+    // a ResizeObserver also reports once on observe, so switching the mode on fits straight away
+    const observer = new ResizeObserver(fitDrawn);
+    observer.observe(canvas.current);
+    return () => observer.disconnect();
+  }, [zoomMode, fitDrawn]);
   const [copied, setCopied] = useState(false);
   const [tab, setTab] = useState<"inspector" | "prompt" | "agent">("inspector");
   const [format, setFormat] = useState<PromptFormat>("markdown");
@@ -253,6 +267,7 @@ export function EditorPage() {
               }
             }}
             minZoom={0.01}
+            onMoveStart={(event) => { if (event) setZoomMode("free"); }}
             fitView
           >
             <Background />
@@ -295,6 +310,15 @@ export function EditorPage() {
                 onClick={() => setSubdagsExpanded(!subdagsExpanded)}
               >
                 {subdagsExpanded ? <><EyeOff size={16} /> 서브 DAG 간략히</> : <><Eye size={16} /> 서브 DAG 펼쳐 보기</>}
+              </Button>
+              <Button variant="outline"
+                type="button"
+                className="editor-align-wide"
+                aria-pressed={zoomMode === "fit_view"}
+                title="켜 두면 창 크기가 바뀌어도 모든 노드가 보이게 맞춥니다. 직접 확대하거나 옮기면 꺼집니다"
+                onClick={() => setZoomMode(zoomMode === "fit_view" ? "free" : "fit_view")}
+              >
+                <Fullscreen size={16} /> 화면 맞춤 유지
               </Button>
               <select
                 aria-label="완료한 작업 보기"

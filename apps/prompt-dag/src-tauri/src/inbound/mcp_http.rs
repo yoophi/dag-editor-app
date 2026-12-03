@@ -19,6 +19,7 @@ use crate::{
 };
 
 const FORMATS: [&str; 3] = ["markdown", "xml", "checklist"];
+const ZOOM_MODES: [&str; 2] = ["free", "fit_view"];
 
 mod protocol;
 
@@ -279,6 +280,10 @@ fn tools() -> Value {
     }
     list.push(json!({"name":"focus_window", "description":"Bring a document window to the front and give it keyboard focus, restoring it if minimised.",
         "inputSchema":{"type":"object","required":["window"],"properties":{"window":{"type":"string","description":"Window ID from list_windows or open_window."}},"additionalProperties":false}}));
+    list.push(json!({"name":"set_zoom_mode", "description":"Set how a document window's canvas zooms. `fit_view` fits every node in view now and again whenever the window is resized, until the user pans or zooms by hand; `free` leaves the view to the user.",
+        "inputSchema":{"type":"object","required":["window","mode"],"properties":{
+            "window":{"type":"string","description":"Window ID from list_windows or open_window."},
+            "mode":{"enum":ZOOM_MODES}},"additionalProperties":false}}));
     tools
 }
 
@@ -289,6 +294,8 @@ pub trait WindowShell: Send + Sync {
     fn focus(&self, id: &str) -> Result<(), String>;
     fn fit(&self, id: &str) -> Result<(), String>;
     fn close_one(&self, id: &str, document: &str, confirm: bool) -> Result<String, String>;
+    /// Sets how the window's canvas zooms, one of `ZOOM_MODES`.
+    fn zoom_mode(&self, id: &str, mode: &str) -> Result<(), String>;
 }
 
 struct WindowTools {
@@ -311,7 +318,12 @@ fn call(
     if request.is_some()
         && matches!(
             name,
-            "list_windows" | "open_window" | "close_all_windows" | "close_window" | "focus_window"
+            "list_windows"
+                | "open_window"
+                | "close_all_windows"
+                | "close_window"
+                | "focus_window"
+                | "set_zoom_mode"
         )
     {
         return Err("이 요청은 연결된 문서에서만 사용할 수 있습니다.".into());
@@ -365,13 +377,21 @@ fn call(
             })?;
             return server.shell.close_one(id, &uuid, confirm);
         }
-        "focus_window" => {
+        "focus_window" | "set_zoom_mode" => {
             let id = params["arguments"]["window"]
                 .as_str()
                 .ok_or("window must be a string")?;
             server.windows.resolve(Some(id))?;
-            server.shell.focus(id)?;
-            return Ok(format!("ok: focused {id}"));
+            if name == "focus_window" {
+                server.shell.focus(id)?;
+                return Ok(format!("ok: focused {id}"));
+            }
+            let mode = params["arguments"]["mode"].as_str().unwrap_or("");
+            if !ZOOM_MODES.contains(&mode) {
+                return Err(format!("unknown mode: {mode} (use one of {ZOOM_MODES:?})"));
+            }
+            server.shell.zoom_mode(id, mode)?;
+            return Ok(format!("ok: {id} zooms as {mode}"));
         }
         _ => {}
     }
@@ -830,6 +850,10 @@ mod tests {
             self.focused.lock().unwrap().push(id.to_owned());
             Ok(())
         }
+        fn zoom_mode(&self, id: &str, mode: &str) -> Result<(), String> {
+            self.focused.lock().unwrap().push(format!("{mode} {id}"));
+            Ok(())
+        }
     }
 
     fn server_with(
@@ -884,7 +908,19 @@ mod tests {
             tool(&live, "fit_view", json!({"window":"w-9"}))["isError"],
             true
         );
-        assert_eq!(*focused.lock().unwrap(), ["w-2", "fit w-1"]);
+        let result = tool(
+            &live,
+            "set_zoom_mode",
+            json!({"window":"w-1","mode":"fit_view"}),
+        );
+        assert_eq!(result["isError"], false, "{result}");
+        let result = tool(
+            &live,
+            "set_zoom_mode",
+            json!({"window":"w-1","mode":"zoomed"}),
+        );
+        assert_eq!(result["isError"], true, "{result}");
+        assert_eq!(*focused.lock().unwrap(), ["w-2", "fit w-1", "fit_view w-1"]);
         let result = tool(&live, "close_all_windows", json!({}));
         assert_eq!(result["content"][0]["text"], r#"{"closing":["w-1","w-2"]}"#);
         assert!(live.windows.list().is_empty());
@@ -1378,7 +1414,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            18
+            19
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]

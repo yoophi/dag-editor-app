@@ -92,6 +92,12 @@ impl inbound::mcp_http::WindowShell for AppWindows {
             .and_then(|_| window.set_focus())
             .map_err(|error| error.to_string())
     }
+    fn zoom_mode(&self, id: &str, mode: &str) -> Result<(), String> {
+        self.window(id)?;
+        self.0
+            .emit_to(tauri::EventTarget::webview_window(id), "zoom-mode", mode)
+            .map_err(|error| error.to_string())
+    }
 }
 
 const MCP_ADDR: &str = if cfg!(dev) {

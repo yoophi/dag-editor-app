@@ -45,6 +45,14 @@ export function setRunMode(active: boolean) {
   return invoke<RunState>("set_run_mode", { active });
 }
 
+/** How the canvas zooms: `fit_view` keeps every node in view as the window is resized, `free` leaves it to the user. */
+export type ZoomMode = "free" | "fit_view";
+
+/** Calls back when an agent sets the canvas's zoom mode over MCP. */
+export function onZoomMode(apply: (mode: ZoomMode) => void) {
+  return getCurrentWebviewWindow().listen<ZoomMode>("zoom-mode", (event) => apply(event.payload));
+}
+
 export function onRunState(apply: (state: RunState) => void) {
   return getCurrentWebviewWindow().listen<RunState>("run-state", (event) => apply(event.payload));
 }
