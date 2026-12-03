@@ -436,6 +436,32 @@ mod tests {
     }
 
     #[test]
+    fn a_text_node_needs_a_style_and_takes_no_lines() {
+        let text = r#"{"id":"h","kind":"text","style":"caution","title":"주의","prompt":"되돌릴 수 없다","x":0,"y":0}"#;
+        let titled = parse(&format!(
+            r#"{{"version":2,"nodes":[{text},{{"id":"a","title":"A","x":0,"y":0}}],"edges":[]}}"#
+        ));
+        assert!(titled.validate().is_ok());
+        let saved = serde_json::to_string(&DocumentData::from(&titled)).unwrap();
+        assert!(saved.contains(r#""style":"caution""#), "{saved}");
+        for nodes in [
+            r#"{"id":"h","kind":"text","title":"T","x":0,"y":0}"#,
+            r#"{"id":"h","style":"title","title":"T","x":0,"y":0}"#,
+        ] {
+            assert!(
+                parse(&format!(r#"{{"version":2,"nodes":[{nodes}],"edges":[]}}"#))
+                    .validate()
+                    .is_err(),
+                "{nodes}"
+            );
+        }
+        let joined = parse(&format!(
+            r#"{{"version":2,"nodes":[{text},{{"id":"a","title":"A","x":0,"y":0}}],"edges":[{{"source":"h","target":"a"}}]}}"#
+        ));
+        assert!(joined.validate().is_err());
+    }
+
+    #[test]
     fn a_note_round_trips_but_takes_no_lines() {
         let note = r#"{"id":"n","kind":"note","title":"메모","prompt":"사람용","x":0,"y":0}"#;
         let alone = parse(&format!(

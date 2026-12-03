@@ -1,0 +1,13 @@
+/* text sits straight on the canvas; only a warning gets a box */
+.text-node { display: flex; align-items: flex-start; gap: 8px; width: 240px; padding: 4px 2px; color: var(--foreground); }
+.text-node div { min-width: 0; }
+.text-node strong { display: block; overflow-wrap: anywhere; }
+.text-node p { margin: 4px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.text-node[data-style="title"] { width: 360px; }
+.text-node[data-style="title"] strong { font-size: 24px; line-height: 1.25; letter-spacing: -0.01em; }
+.text-node[data-style="title"] p { color: var(--muted-foreground); font-size: 13px; }
+.text-node[data-style="body"] strong { font-size: 13px; }
+.text-node[data-style="body"] p { font-size: 12px; line-height: 1.5; }
+.text-node[data-style="caution"] { padding: 9px 11px; border: 1px solid #d08a2c; border-left-width: 4px; border-radius: 4px; color: #6b3d06; background: #fdf1dc; font-size: 12px; }
+.text-node[data-style="caution"] svg { flex: none; margin-top: 1px; color: #c2410c; }
+.text-node[data-style="caution"] p { line-height: 1.45; }

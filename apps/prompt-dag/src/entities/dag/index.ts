@@ -9,10 +9,11 @@ export { HoveredNode, hoverRelations } from "./ui/hovered";
 export { TaskNode } from "./ui/task-node";
 export { ContextNode } from "./ui/context-node";
 export { NoteNode } from "./ui/note-node";
+export { TextNode } from "./ui/text-node";
 export { SubdagNode, SubdagsExpanded } from "./ui/subdag-node";
 export {
-  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, showsProgress, statusLabels, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
-  starter, starterName, toDag, type AgentKind, type Workspace, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat, type Status,
+  boundary, branchLabels, changedNodes, collapse, composePrompt, defaultBlockColor, expand, holds, isGhost, lastSerial, promptFormats, renameNode, showsProgress, statusLabels, textStyles, stackVertically, summarize, createsCycle, fromDag, maxNodes, maxPromptLength, maxTitleLength,
+  starter, starterName, toDag, type AgentKind, type Workspace, type Branch, type Dag, type DagEdge, type DagNode, type EdgeShape, type Kind, type PromptFormat, type Status, type TextStyle,
 } from "./model/document";
 export { applyAgentDocument, documentBinding, sameCanvas, workspaceAfterChange } from "./model/document-binding";
 export { formatAgentRequest } from "./model/agent-request";
