@@ -365,7 +365,7 @@ export function useEditor() {
 
   async function replace(document: Dag, filePath: string | null) {
     const normalized = rootDocument(document, filePath === null);
-    const nextBinding = { documentId: normalized.documentId, workspace: normalized.workspace };
+    const nextBinding = { title: normalized.title, documentId: normalized.documentId, workspace: normalized.workspace };
     let newRevision = revision;
     if (isTauri()) {
       incomingEdits.current.beginSwitch(nextBinding.documentId);
@@ -425,6 +425,8 @@ export function useEditor() {
     nodes, edges, documentKey, documentGeneration, carryAgentDraft, agentInput, guides, locked, switchingRun, dag, revision, syncNow, documentReady: !isTauri() || linked,
     setWorkspace: (next: Workspace | undefined | ((current: Workspace | undefined) => Workspace | undefined)) =>
       setBinding((current) => ({ ...current, workspace: workspaceAfterChange(current.workspace, typeof next === "function" ? next(current.workspace) : next) })),
+    /** Renames the document; a blank title clears it, since the document format has no empty title. */
+    setTitle: (title: string) => setBinding((current) => ({ ...current, title: title.trim() || undefined })),
     run: visibleRun(run, stack.length > 0),
     toggleRun: async () => {
       if (switchingRun || busy.current || (isTauri() && !linked)) return;
@@ -674,7 +676,7 @@ export function useEditor() {
           if (fork) {
             carryAgentDraft.current = agentInput.current.unsentText;
             const ws = latest.current.workspace;
-            const binding = { documentId: committed.documentId, workspace: ws && { ...ws, sessionId: undefined } };
+            const binding = { title: latest.current.title, documentId: committed.documentId, workspace: ws && { ...ws, sessionId: undefined } };
             activeId.current = committed.documentId;
             base.current = committed;
             latest.current = { ...latest.current, ...binding };

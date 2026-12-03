@@ -2,5 +2,5 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "windows": ["w-*"],
-  "permissions": ["core:default", "core:window:allow-destroy", "dialog:allow-message"]
+  "permissions": ["core:default", "core:window:allow-destroy", "dialog:allow-message", "core:window:allow-set-title"]
 }

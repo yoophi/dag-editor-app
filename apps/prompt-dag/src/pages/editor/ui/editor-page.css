@@ -200,3 +200,8 @@ select:disabled { opacity: .45; cursor: default; }
 .agent-response { display: grid; gap: 5px; padding: 9px; border: 1px solid var(--border); border-radius: 6px; }
 .editor-side .agent-response p, .agent-response pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agent-response pre { color: var(--foreground); font: inherit; }
+
+/* the document title reads as text until it is pointed at or edited */
+.editor .editor-title { width: 240px; height: 30px; border-color: transparent; background: transparent; font-weight: 700; box-shadow: none; }
+.editor .editor-title:hover:not(:disabled), .editor .editor-title:focus-visible { border-color: var(--input); background: var(--background); }
+.editor-identity strong { color: var(--muted-foreground); font-weight: 600; }

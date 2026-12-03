@@ -8,6 +8,8 @@ pub struct DocumentData {
     // left out by agents and by nested sub DAGs; the domain still rejects any other number
     #[serde(default = "current")]
     version: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
     #[serde(
         rename = "documentId",
         default,
@@ -240,6 +242,7 @@ impl From<DocumentData> for Dag {
                     locked: block.locked,
                 })
                 .collect(),
+            title: data.title,
             document_id: data.document_id,
             workspace: data.workspace,
             serial: data.serial,
@@ -299,6 +302,7 @@ impl From<&Dag> for DocumentData {
                     locked: block.locked,
                 })
                 .collect(),
+            title: document.title.clone(),
             document_id: document.document_id.clone(),
             workspace: document.workspace.clone(),
             serial: document.serial,

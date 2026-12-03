@@ -55,6 +55,15 @@ export function EditorPage() {
   const editor = useEditor();
   const canvas = useRef<HTMLElement>(null);
   const { fitBounds, screenToFlowPosition } = useReactFlow();
+  // the title being typed; it reaches the document on Enter or blur, so a half-typed title is never synced
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  // the window is named after its document, with the window id agents address it by
+  const documentTitle = editor.dag.title;
+  useEffect(() => {
+    if (!isTauri()) return;
+    const current = getCurrentWindow();
+    void current.setTitle(`${documentTitle ?? "PromptDAG"} · ${current.label}`);
+  }, [documentTitle]);
   useEffect(() => {
     if (!isTauri()) return;
     let frame = 0;
@@ -144,7 +153,23 @@ export function EditorPage() {
       <header className="editor-chrome">
         <div className="editor-identity">
           <Workflow size={19} />
-          <strong>PromptDAG{isTauri() && ` · ${getCurrentWindow().label}`}</strong>
+          <Input
+            className="editor-title"
+            aria-label="문서 제목"
+            placeholder="제목 없는 문서"
+            title="문서 제목. 창 제목에도 보입니다 (Enter로 적용, Esc로 취소)"
+            maxLength={maxTitleLength}
+            disabled={editor.locked}
+            value={titleDraft ?? editor.dag.title ?? ""}
+            onChange={(event) => setTitleDraft(event.target.value)}
+            onBlur={() => { if (titleDraft !== null) editor.setTitle(titleDraft); setTitleDraft(null); }}
+            // Esc only drops the draft: blurring in the same tick would still see it and apply it
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setTitleDraft(null);
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+          />
+          {isTauri() && <strong>{getCurrentWindow().label}</strong>}
           <span role="status">{editor.pending ? "파일 선택 대기 중…" : editor.dirty ? "저장하지 않은 변경 있음" : fileName ?? "새 문서"}</span>
         </div>
         <div className="editor-actions" role="group" aria-label="문서 작업">

@@ -3,6 +3,8 @@ import type { Dag, Workspace } from "./document";
 /** Templates contribute graph content only. Opening a legacy file allocates its ID for the next save. */
 export function documentBinding(source: Dag, template = false) {
   return {
+    // a template's name is the template's, not the new document's
+    title: template ? undefined : source.title,
     documentId: (!template && source.documentId) || crypto.randomUUID(),
     workspace: template ? undefined : source.workspace,
   };

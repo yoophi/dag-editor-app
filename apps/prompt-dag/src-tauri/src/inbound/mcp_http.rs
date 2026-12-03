@@ -81,6 +81,7 @@ fn tools() -> Value {
                 "type": "object",
                 "required": ["nodes", "edges"],
                 "properties": {
+                    "title": { "type": "string", "description": "The document's name, shown on its window. Keep it as read." },
                     "nodes": {
                         "type": "array",
                         "items": {
@@ -236,6 +237,11 @@ fn tools() -> Value {
             }}
         },
         {
+            "name": "set_title",
+            "description": "Rename the document: the title shown on its window and at the top of the editor. An empty title clears it.",
+            "inputSchema": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string", "maxLength": 160 } } }
+        },
+        {
             "name": "get_instructions",
             "description": "How to use these tools well: when to read first, how to write tasks, conditions, loops and context notes, and how to lay nodes out. Call it for your chosen window before reading or editing the document.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -310,7 +316,7 @@ fn call(
                 .map(|(id, live)| {
                     live.read(|state| {
                         json!({
-                            "title": crate::document_window_title(&id), "id": id,
+                            "title": state.dag.title.as_ref().map_or_else(|| crate::document_window_title(&id), |title| format!("{title} · {id}")), "id": id,
                             "path": state.path, "documentId": state.dag.document_id, "nodeCount": state.dag.nodes.len()
                         })
                     })
@@ -461,6 +467,18 @@ fn document_call(
             Ok(summary)
         }
         "get_instructions" => Ok(guide().to_owned()),
+        "set_title" => edit(live, version, false, |document| {
+            let title = arguments["title"]
+                .as_str()
+                .ok_or("title must be a string")?
+                .trim();
+            document["title"] = if title.is_empty() {
+                Value::Null
+            } else {
+                json!(title)
+            };
+            Ok(format!("ok: the document is titled {title:?}"))
+        }),
         "add_node" => edit(live, version, false, |document| {
             let mut node = arguments.clone();
             let nodes = document["nodes"].as_array().cloned().unwrap_or_default();
@@ -817,6 +835,21 @@ mod tests {
 
     fn server() -> WindowTools {
         server_with(Default::default(), Default::default())
+    }
+
+    #[test]
+    fn renames_the_document_and_clears_an_empty_title() {
+        let live = server();
+        let result = tool(&live, "set_title", json!({"title":"  배포 계획  "}));
+        assert_eq!(result["isError"], false, "{result}");
+        assert_eq!(read(&live)["dag"]["title"], "배포 계획");
+        tool(&live, "set_title", json!({"title":""}));
+        assert!(read(&live)["dag"].get("title").is_none());
+        let long = "가".repeat(161);
+        assert_eq!(
+            tool(&live, "set_title", json!({"title":long}))["isError"],
+            true
+        );
     }
 
     #[test]
@@ -1330,7 +1363,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            16
+            17
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]

@@ -39,3 +39,9 @@ test("a session receipt preserves the canvas while an edge edit changes it", () 
   expect(sameCanvas(document, { ...document, workspace: { sessionId: "session" } })).toBe(true);
   expect(sameCanvas(document, { ...document, edges: [] })).toBe(false);
 });
+
+test("a document keeps its title, a new document from a template does not take the template's", () => {
+  const titled = { version: 2 as const, title: "배포 계획", nodes: [], edges: [] };
+  expect(documentBinding(titled).title).toBe("배포 계획");
+  expect(documentBinding(titled, true).title).toBeUndefined();
+});

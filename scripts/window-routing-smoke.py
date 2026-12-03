@@ -65,6 +65,8 @@ assert after["dag"] == failure["dag"]
 print("Verified isolated run reports and structure locking")
 
 call("focus_window", second)
+call("set_title", {**second, "title": "smoke plan"})
+assert any(w["title"] == f"smoke plan · {ids[1]}" for w in json.loads(call("list_windows"))), "title not shown"
 call("focus_window", {"window": "w-999"}, expect_error=True)
 # Neither window has unsaved changes, so both close without asking; on Linux this also quits the app.
 assert json.loads(call("close_all_windows"))["closing"] == ids
