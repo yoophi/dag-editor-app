@@ -58,7 +58,8 @@ export function AgentPanel({ editor, visible }: Props) {
       if (!disposed && confirmationVersion.current === version) setConfirmed(value);
     }).catch((cause) => { if (!disposed) setError(String(cause)); });
     return () => { disposed = true; };
-  }, [documentId, editor.documentReady]);
+    // the agent that made the document can fill in its folder over MCP, already confirmed
+  }, [documentId, editor.documentReady, directory]);
 
   useEffect(() => {
     if (!isTauri() || !editor.documentReady || sending) return;

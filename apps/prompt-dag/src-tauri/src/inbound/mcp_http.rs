@@ -237,6 +237,15 @@ fn tools() -> Value {
             }}
         },
         {
+            "name": "set_workspace",
+            "description": "Right after you open a window for your own plan, tell it where you work, so the user can send you follow-up requests from its agent tab. It fills in a document with no working folder, or refreshes your own (same directory); it never replaces a folder the user chose.",
+            "inputSchema": { "type": "object", "required": ["directory", "agent"], "properties": {
+                "directory": { "type": "string", "description": "Your absolute working directory (the project root you run in)." },
+                "agent": { "enum": ["claude", "codex", "pi"], "description": "Which coding agent you are." },
+                "sessionId": { "type": "string", "description": "Your current session UUID, so requests resume this conversation. Omit it if you do not know it; the first request then starts a new session." }
+            } }
+        },
+        {
             "name": "set_title",
             "description": "Rename the document: the title shown on its window and at the top of the editor. An empty title clears it.",
             "inputSchema": { "type": "object", "required": ["title"], "properties": { "title": { "type": "string", "maxLength": 160 } } }
@@ -467,6 +476,12 @@ fn document_call(
             Ok(summary)
         }
         "get_instructions" => Ok(guide().to_owned()),
+        "set_workspace" => {
+            let workspace: crate::domain::Workspace =
+                serde_json::from_value(arguments.clone()).map_err(|error| error.to_string())?;
+            live.adopt_workspace(workspace)?;
+            Ok("ok: the agent tab can send requests to this agent now".into())
+        }
         "set_title" => edit(live, version, false, |document| {
             let title = arguments["title"]
                 .as_str()
@@ -1363,7 +1378,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            17
+            18
         );
         // the guide comes with the server: a pointer on connecting, the full text from a tool, without the skill's front matter
         assert!(init["result"]["instructions"]

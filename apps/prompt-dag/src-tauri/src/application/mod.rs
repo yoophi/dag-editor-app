@@ -4,7 +4,7 @@ mod save;
 pub use run::{RunReport, RunState};
 pub use save::SaveOrigin;
 
-use crate::domain::Dag;
+use crate::domain::{Dag, Workspace};
 use agent_requests::{AgentJob, AgentRequests, AgentSessions, RequestStatus};
 use std::{
     collections::BTreeMap,
@@ -157,6 +157,59 @@ impl LiveDag {
         self.requests.document_changed();
         state.version = next_document_version();
         state.prompts.clear();
+        state.initialized = true;
+        state.revision += 1;
+        self.notifier.replaced(&state.dag, state.revision);
+        Ok(())
+    }
+
+    /// The coding agent that made this document tells it where it works, so the user can send it requests at once.
+    /// It may fill in a document with no working folder yet, or refresh its own (same folder); it never moves a folder
+    /// the user chose. The folder counts as confirmed: the agent runs on this machine and reached the app directly.
+    pub fn adopt_workspace(&self, workspace: Workspace) -> Result<(), String> {
+        let directory = workspace
+            .directory
+            .clone()
+            .ok_or("directory is required: the agent's absolute working directory")?;
+        if workspace.agent.is_none() {
+            return Err("agent is required: claude, codex or pi".into());
+        }
+        if workspace
+            .session_id
+            .as_deref()
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_err())
+        {
+            return Err("sessionId must be the agent's session UUID".into());
+        }
+        let resolved = resolve_directory(&directory)?;
+        let mut state = self.state.lock().unwrap();
+        if state.run.active {
+            return Err(
+                "Structure is locked in run mode. End the run before editing the DAG.".into(),
+            );
+        }
+        let current = state
+            .dag
+            .workspace
+            .as_ref()
+            .and_then(|ws| ws.directory.as_deref());
+        if current.is_some_and(|current| current != directory) {
+            return Err(format!(
+                "This document already works in {}; only the user changes it, in the agent tab.",
+                current.unwrap_or_default()
+            ));
+        }
+        if state.dag.workspace.as_ref() != Some(&workspace) {
+            self.requests.reset();
+        }
+        state.dag.workspace = Some(workspace);
+        state.dag.ensure_document_id();
+        state.confirmed_directory = Some(ConfirmedDirectory {
+            selected: directory,
+            resolved,
+        });
+        self.requests.document_changed();
+        state.version = next_document_version();
         state.initialized = true;
         state.revision += 1;
         self.notifier.replaced(&state.dag, state.revision);
@@ -530,6 +583,43 @@ mod window_tests {
             .unwrap();
         assert!(first.confirmed_directory().is_none());
         assert!(send(&first, "reopened").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_agent_that_made_a_document_fills_in_its_workspace_but_never_moves_the_users() {
+        use crate::domain::{AgentKind, Workspace};
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let workspace = |directory: &str, session: Option<&str>| Workspace {
+            directory: Some(directory.to_owned()),
+            agent: Some(AgentKind::Claude),
+            session_id: session.map(str::to_owned),
+        };
+        let here = project.path().to_str().unwrap();
+        let live = LiveDag::new(Box::new(Silent), Arc::default());
+        assert!(live
+            .adopt_workspace(workspace("relative/dir", None))
+            .is_err());
+        assert!(live
+            .adopt_workspace(workspace(here, Some("not-a-uuid")))
+            .is_err());
+        live.adopt_workspace(workspace(here, None)).unwrap();
+        assert_eq!(live.confirmed_directory().as_deref(), Some(here));
+        // the same agent may refresh its session; another folder is the user's call
+        let session = "0b6f4a52-2f8e-4c39-9e43-7f3c2a8d5e11";
+        live.adopt_workspace(workspace(here, Some(session)))
+            .unwrap();
+        assert_eq!(
+            live.read(|s| s.dag.workspace.clone())
+                .unwrap()
+                .session_id
+                .as_deref(),
+            Some(session)
+        );
+        assert!(live
+            .adopt_workspace(workspace(elsewhere.path().to_str().unwrap(), None))
+            .is_err());
     }
 
     #[cfg(unix)]
